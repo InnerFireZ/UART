@@ -226,6 +226,49 @@ int main() {
         assert(find_label(lv_screen_active(),"ENTER TO TYPE"));
         saved.save(config_path());
     }
+    // RX-only is a terminal monitor, including before data and after Enter.
+    {
+        auto saved=Settings::load(config_path()); auto rx=saved;
+        rx.route=0; rx.device="/dev/ttyS0"; rx.rx_only=true; rx.save(config_path());
+        {
+            App app(false,rails); app.tick(now+=1000);
+            assert(!find_label(lv_screen_active(),"TOP CAP HEADER"));
+            assert(find_label(lv_screen_active(),"MONITOR"));
+            press(app,Enter); app.tick(now+=50);
+            assert(!find_label(lv_screen_active(),"NOTICE"));
+        }
+        rx.route=2; rx.device=name;
+        auto terminal_pixels=[]() {
+            auto* shot=lv_snapshot_take(lv_screen_active(),LV_COLOR_FORMAT_RGB888); assert(shot);
+            unsigned count=0;
+            for (unsigned y=44;y<148;++y) for (unsigned x=6;x<314;++x) {
+                auto* pixel=shot->data+y*shot->header.stride+x*3;
+                if (unsigned(pixel[0])+pixel[1]+pixel[2]>250) ++count;
+            }
+            lv_draw_buf_destroy(shot); return count;
+        };
+        for (bool hex:{false,true}) {
+            rx.hex=hex; rx.save(config_path());
+            App app(false,rails); app.tick(now+=1000); press(app,'4'); app.tick(now+=50);
+            assert(find_label(lv_screen_active(),"RX ONLY"));
+            unsigned before=terminal_pixels();
+            press(app,Enter); app.tick(now+=50);
+            assert(find_label(lv_screen_active(),"MONITOR"));
+            assert(!find_label(lv_screen_active(),"NOTICE"));
+            const std::string input="RX_MONITOR_OK\r\n\x1b[5n";
+            assert(write(master,input.data(),input.size())==static_cast<ssize_t>(input.size()));
+            app.tick(now+=150);
+            assert(terminal_pixels()>before+100); // Received bytes actually render in the terminal body.
+            for(char c:std::string("fzxcABC")) press(app,c);
+            press(app,'c',true); press(app,Tab); press(app,Enter); app.tick(now+=50);
+            char tx[32]; assert(read(master,tx,sizeof(tx))<0); // No keys or ANSI replies escape RX-only.
+            press(app,'8'); esc(app); app.tick(now+=50);
+            assert(find_label(lv_screen_active(),"MONITOR"));
+            assert(!find_label(lv_screen_active(),"TOP CAP HEADER"));
+            press(app,Escape); app.tick(now+=700); assert(app.quit());
+        }
+        saved.save(config_path());
+    }
     // Hold-Esc works on each page and while a notice/editor is open.
     for (int page=0;page<11;++page) {
         App app(false,rails); app.tick(now+=1000);

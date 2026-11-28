@@ -4,7 +4,9 @@ A keyboard-driven serial console for **M5Stack Cardputer Zero**, with a native
 320×170 LVGL interface. Black background, neon-red chrome, white terminal text
 by default. Author: [InnerFireZ](https://github.com/InnerFireZ).
 
-Version **0.2.4** uses the store-compliant `cardputer-uart` executable name.
+Version **0.2.5** keeps the terminal visible in RX-only mode, including before
+the first received byte. Enter returns to live RX without a blocking notice.
+Version 0.2.4 uses the store-compliant `cardputer-uart` executable name.
 Version 0.2.3 cleans up the screens after independent interface QA, adds a
 scrolling editor with a visible cursor and recoverable validation, and fixes
 disconnect state and minimum-baud navigation. F/X/Z/C navigate every quick page.
@@ -21,7 +23,7 @@ for the ESP32 Cardputer or Cardputer ADV.
 - GPIO14 TX / GPIO15 RX via the 14-pin header or switchable Grove connector.
   These are the same UART signals, not two independent channels.
 - The default connection is the **top CAP header**, labelled **G14**, **G15**
-  and **GND** on the device. The idle screen shows which target wire goes where.
+  and **GND** on the device. Tools > Pins shows the crossed-wire guide.
 - USB serial adapters (`ttyUSB*`, `ttyACM*`) and an editable serial device path.
 - Common baud presets plus numeric rates from 50 to 4,000,000; 5–8 data bits;
   none/even/odd/mark/space parity; 1/2 stop bits; none/XON-XOFF/RTS-CTS flow.
@@ -46,10 +48,10 @@ for the ESP32 Cardputer or Cardputer ADV.
 
 ## Install on Cardputer Zero
 
-Copy `dist/cardputer-uart_0.2.4_arm64.deb` to the device, then run:
+Copy `dist/cardputer-uart_0.2.5_arm64.deb` to the device, then run:
 
 ```sh
-sudo apt install ./cardputer-uart_0.2.4_arm64.deb
+sudo apt install ./cardputer-uart_0.2.5_arm64.deb
 ```
 
 Reopen APPLaunch (restart its service if your image does not refresh the list)
@@ -73,13 +75,18 @@ while changing options.
 | Menu | Back | Previous option | Next option | Edit / activate | Done |
 | Power confirmation | Cancel | — | Enable | — | Cancel |
 
-**Enter switches the terminal to typing mode.** Numbers 4–8, Tab completion and
+**With RX-only off, Enter switches the terminal to typing mode.** Numbers 4–8, Tab completion and
 shell keys then go to the target. A short **Esc returns to controls**, without
 sending a byte. Use **Ctrl+[** to send an ESC byte to the target. In an editor,
 all digits and F/X/Z/C type normally; native arrows, Home/End and Delete edit
 at the cursor. Enter applies or sends; invalid input stays available to correct.
 Esc cancels. Hold Esc exits from
 either mode or any popup.
+
+**RX-only keeps the terminal in MONITOR mode.** Received data stays visible;
+Enter returns to live output without sending anything. Keys 4–8 still operate
+the local controls. The terminal stays available before data arrives, and the
+wiring guide is accessed separately through Tools > Pins or Ctrl+P.
 
 The existing shortcuts remain available:
 

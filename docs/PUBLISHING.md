@@ -24,7 +24,7 @@ the app to the store; that remains a separate step.
 
    ```sh
    /path/to/AppBuilder/czdev login
-   /path/to/AppBuilder/czdev publish --deb dist/cardputer-uart_0.2.4_arm64.deb
+   /path/to/AppBuilder/czdev publish --deb dist/cardputer-uart_0.2.5_arm64.deb
    ```
 
    This uploads a release artifact and opens a publishing PR. Add the real-device

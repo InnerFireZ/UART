@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(uart VERSION 0.2.4 LANGUAGES C CXX)
+project(uart VERSION 0.2.5 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(UART_DESKTOP "Build the SDL2 simulator instead of framebuffer/evdev" ON)

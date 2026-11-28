@@ -214,7 +214,7 @@ void App::render() {
     const char* state=serial_.connected()||live_ ? (settings_.rx_only?"RX ONLY":"ONLINE") : "OFFLINE";
     lv_label_set_text(state_,state);
     lv_obj_set_style_text_color(state_,lv_color_hex(serial_.connected()||live_?red:muted),0);
-    lv_label_set_text(mode_,page_!=0?"F/X/Z/C + ENTER":typing_?"TYPING / ESC CONTROLS":"ENTER TO TYPE");
+    lv_label_set_text(mode_,page_!=0?"F/X/Z/C + ENTER":settings_.rx_only?"MONITOR":typing_?"TYPING / ESC CONTROLS":"ENTER TO TYPE");
     lv_obj_set_style_text_color(mode_,lv_color_hex(typing_?red:muted),0);
     char counts[80];
     snprintf(counts,sizeof(counts),"R%llu T%llu",static_cast<unsigned long long>(live_?last_stats_rx_:serial_.received),static_cast<unsigned long long>(serial_.transmitted));
@@ -224,12 +224,7 @@ void App::render() {
         snprintf(sub,sizeof(sub),"%d %d%c%d | %s %s%s",settings_.baud,settings_.bits,"NEOMS"[settings_.parity],settings_.stops,
             settings_.route==2?"USB":"G14 TX G15 RX",capture_.active()?"REC ":"",(settings_.hex?hex_terminal_.scroll:terminal_.scroll)?"SCROLL":"");
         lv_label_set_text(subtitle_,sub);
-        bool hint=!live_ && settings_.route==0 && !serial_.received && !serial_.transmitted;
-        if (menu_dirty_ || hint!=wiring_hint_) {
-            lv_obj_clean(body_);
-            if (hint) render_pins();
-        }
-        wiring_hint_=hint;
+        if (menu_dirty_) lv_obj_clean(body_);
         lv_obj_invalidate(body_);
     } else if (page_==1) {
         std::string sub="SETUP / "+std::to_string(selection_+1)+" OF "+std::to_string(setting_count);
@@ -256,7 +251,7 @@ void App::render() {
 }
 void App::draw_terminal(lv_event_t* e) {
     auto* app=static_cast<App*>(lv_event_get_user_data(e));
-    if (app->page_!=0 || app->wiring_hint_) return;
+    if (app->page_!=0) return;
     auto& t=app->settings_.hex?app->hex_terminal_:app->terminal_;
     auto* layer=lv_event_get_layer(e);
     lv_area_t bounds{}; lv_obj_get_coords(app->body_,&bounds);
@@ -603,8 +598,8 @@ void App::handle(const KeyEvent& event) {
         if (e.alt && e.key==End) { term.page(-10000); return; }
         if (!typing_) {
             if (e.key==Enter) {
+                if (settings_.rx_only) { term.page(-10000); menu_dirty_=true; return; }
                 if (!serial_.connected() && !live_) throw std::runtime_error("Press 4 Link first, then Enter to type to the target");
-                if (settings_.rx_only) throw std::runtime_error("Receive only is on; typing to the target is disabled");
                 typing_=true; term.page(-10000); menu_dirty_=true;
             }
             return;

@@ -1,5 +1,17 @@
 # Delivered build results
 
+## RX-only monitor screen: 0.2.5
+
+A regression test reproduced the terminal being replaced by the top-header
+pin guide before any bytes arrived. Enter in RX-only also opened a blocking
+typing-disabled notice. The terminal body now remains a terminal at all times;
+the pin guide stays on its dedicated page. RX-only shows MONITOR, and Enter
+returns to live output without enabling typing or transmission.
+
+Core and graphical UI suites passed. The new PTY tests verify actual rendered
+text and hex pixels, no transmitted keys or ANSI replies, returning from
+menus, and hold-Esc. Physical UART data was not injected for this fix.
+
 ## Store executable path: 0.2.4
 
 The portal rejected 0.2.3 because `/usr/bin/uart` did not begin with the package

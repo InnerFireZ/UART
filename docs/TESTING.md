@@ -30,6 +30,10 @@ Core checks use real Linux pseudoterminals, not mocked serial write calls.
 - Live baud changes preserve the connection and reject queued TX/BREAK.
 - Invalid/overflowing baud stays in the editor with a clear correction message;
   slower from custom 50 or 100 baud never increases the speed.
+- RX-only keeps a terminal body even before any data, instead of an automatic
+  pin guide. Enter does not open a typing-disabled notice. PTY tests verify
+  received text and hex actually render, keys and ANSI queries produce no TX,
+  returning from menus preserves the monitor, and hold-Esc still exits.
 - Native text editor scrolls to its cursor for long commands, preserves the
   full payload and supports Home/End, native arrows and Delete at the cursor.
 - Power confirmation never advertises Enable as a scrolling key. Editor hints
