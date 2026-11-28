@@ -4,7 +4,12 @@ A keyboard-driven serial console for **M5Stack Cardputer Zero**, with a native
 320×170 LVGL interface. Black background, neon-red chrome, white terminal text
 by default. Author: [InnerFireZ](https://github.com/InnerFireZ).
 
-Version **0.2.7** adds a selectable **LOG packet view** for this target's
+Version **0.2.8** adds **F/Up** and **X/Down** line scrolling in text, hex and
+LOG while in terminal controls. The header marks history mode; incoming data
+keeps arriving without moving the lines being read. Hold F/Up to jump to the
+oldest saved line; hold X/Down to return to live output. Shell typing keeps native
+arrows and F/X as target input. Alt+Up/Down still scroll by a screen.
+Version 0.2.7 adds a selectable **LOG packet view** for this target's
 framed debug stream. In terminal controls, press **V** to cycle text, hex and
 LOG, or change Setup > Receive view. Binary records are hidden in LOG view;
 raw captures retain every byte. This decoder is for the `7E` LOG framing
@@ -60,10 +65,10 @@ for the ESP32 Cardputer or Cardputer ADV.
 
 ## Install on Cardputer Zero
 
-Copy `dist/cardputer-uart_0.2.7_arm64.deb` to the device, then run:
+Copy `dist/cardputer-uart_0.2.8_arm64.deb` to the device, then run:
 
 ```sh
-sudo apt install ./cardputer-uart_0.2.7_arm64.deb
+sudo apt install ./cardputer-uart_0.2.8_arm64.deb
 ```
 
 Reopen APPLaunch (restart its service if your image does not refresh the list)
@@ -125,6 +130,8 @@ keep their existing behavior.
 | Ctrl+Y | Compose hex byte pairs, then Enter to send exactly those bytes |
 | Ctrl+G | Start / stop raw RX capture |
 | V in terminal controls | Cycle text, hex and LOG receive views; ordinary V while typing |
+| F / Up, X / Down in terminal controls | Scroll the selected view up/down one line; header shows HISTORY |
+| Hold F / Up, X / Down in terminal controls for 700 ms | Jump to the top / bottom of saved history |
 | Ctrl+L | Clear all receive views, scrollback and partial LOG packet |
 | Alt+Up / Alt+Down | Scroll history by one screen while reception continues |
 | Alt+End | Return to live output |

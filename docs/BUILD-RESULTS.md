@@ -1,5 +1,25 @@
 # Delivered build results
 
+## Arrow scroll in all receive views: 0.2.8
+
+Terminal controls now use F/Up and X/Down to scroll the selected text, hex or
+LOG view one line at a time. The header identifies the view's HISTORY state.
+Holding Up/F jumps to the oldest saved line; holding Down/X returns to live
+output at 700 ms. The timer works without key repeats: the real Cardputer's
+tca8418c keypad advertises EV=13, without EV_REP. Releasing a tap cancels
+the pending hold; both directions clamp at the ends.
+Existing Alt+Up/Down page scrolling is preserved, as is target arrow/letter
+input while shell typing. Incoming RX anchors the visible history as before.
+
+A failing-before-fix PTY/UI regression reproduced arrows leaving the rendered
+body unchanged. Snapshot tests cover lowercase/uppercase F/X and native arrows
+in all three views, continued reception while reading history, live return,
+RX-only no-TX and unchanged shell arrow/letter transmission.
+Core and LVGL UI suites passed (2/2); native and ARM64 builds completed
+without warnings. Timed tests check 699/700 ms, release cancellation and
+repeat-event suppression in each view. Physical keypad feel remains a
+user check after reopening the updated app.
+
 ## Readable binary LOG messages: 0.2.7
 
 After enabling CAP power, the real Cardputer received data at configured

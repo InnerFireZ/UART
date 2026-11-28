@@ -50,6 +50,11 @@ Core checks use real Linux pseudoterminals, not mocked serial write calls.
   PTY UI checks render LOG text, preserve raw capture packets, emit no TX in
   RX-only, cycle all three views with V and Setup arrows, and keep V ordinary
   while typing.
+- In text, hex and LOG, F/X, uppercase F/X and native Up/Down change the actual
+  rendered history and return to live output. Incoming RX preserves the lines
+  being read. In shell typing, native arrows and F/X still transmit unchanged.
+  Held F/Up and X/Down jump to the top/bottom at 700 ms without repeat events;
+  released taps never jump, and repeat events do not bypass the hold delay.
 
 Host tests do not validate GPIO voltage, pin routing, real UART baud accuracy,
 native-driver framing support or device launcher/input/display permissions.

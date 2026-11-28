@@ -59,6 +59,11 @@ int main() {
         for (char c:std::string("45678vV")) press(app,c);
         app.tick(now+=50);
         char digits[16]; assert(read(master,digits,sizeof(digits))==7 && std::string(digits,7)=="45678vV");
+        press(app,Up); press(app,Down);
+        app.handle({Up,true,true});
+        for (char c:std::string("fFxX")) press(app,c);
+        app.tick(now+=50);
+        char arrows[16]; assert(read(master,arrows,sizeof(arrows))==13 && std::string(arrows,13)=="\x1b[A\x1b[B\x1b[AfFxX");
         press(app,'c',true); app.tick(now+=50);
         assert(read(master,&byte,1)==1 && byte=='\x03');
         press(app,'[',true); app.tick(now+=50); assert(read(master,&byte,1)==1 && byte=='\x1b');
@@ -261,6 +266,17 @@ int main() {
             }
             lv_draw_buf_destroy(shot); return count;
         };
+        auto terminal_body=[]() {
+            auto* shot=lv_snapshot_take(lv_screen_active(),LV_COLOR_FORMAT_RGB888); assert(shot);
+            std::string pixels;
+            for (unsigned y=44;y<148;++y)
+                pixels.append(reinterpret_cast<const char*>(shot->data+y*shot->header.stride+6*3),308*3);
+            lv_draw_buf_destroy(shot); return pixels;
+        };
+        auto log_packet=[](const std::string& text) {
+            std::string header(8,'\0'); header[0]=0x7e; header[1]=static_cast<char>(8+text.size());
+            header[2]=1; header[3]=header[0]^header[1]^header[2]; return header+text;
+        };
         for (int view=0;view<3;++view) {
             rx.hex=view==1; rx.log_view=view==2; rx.save(config_path());
             App app(false,rails); app.tick(now+=1000); press(app,'4'); app.tick(now+=50);
@@ -271,13 +287,45 @@ int main() {
             assert(!find_label(lv_screen_active(),"NOTICE"));
             std::string input="RX_MONITOR_OK\r\n\x1b[5n";
             if (view==2) {
-                std::string header(8,'\0'); header[0]=0x7e; header[1]=21; header[2]=1; header[3]=header[0]^header[1]^header[2];
-                input=header+"RX_MONITOR_OK!";
+                input=log_packet("RX_MONITOR_OK!");
                 press(app,'g',true); esc(app); // LOG display must still capture exact raw packets.
             }
+            for (int i=0;i<30;++i) {
+                auto text="HISTORY_LINE_"+std::to_string(i);
+                input+=view==2?log_packet(text):text+"\r\n";
+            }
             assert(write(master,input.data(),input.size())==static_cast<ssize_t>(input.size()));
-            app.tick(now+=150);
+            app.tick(now+=150); app.tick(now+=150); // Flush the final partial hex line too.
             assert(terminal_pixels()>before+100); // Received bytes actually render in the terminal body.
+            auto live=terminal_body();
+            for (auto keys:{std::pair<uint32_t,uint32_t>{'f','x'},{'F','X'},{Up,Down}}) {
+                press(app,keys.first); app.tick(now+=50);
+                assert(terminal_body()!=live); // The active view really moves into history.
+                assert(find_label(lv_screen_active(),view==2?"LOG / HISTORY":view==1?"HEX / HISTORY":"TEXT / HISTORY"));
+                press(app,keys.second); app.tick(now+=50);
+                assert(terminal_body()==live);
+            }
+            press(app,'f'); app.tick(now+=50); auto history=terminal_body();
+            auto incoming=view==2?log_packet("RECEPTION_CONTINUES"):std::string("RECEPTION_CONTINUES\r\n");
+            assert(write(master,incoming.data(),incoming.size())==static_cast<ssize_t>(incoming.size()));
+            input+=incoming; app.tick(now+=150); app.tick(now+=150);
+            assert(terminal_body()==history); // Incoming data must not move what the operator is reading.
+            press(app,Enter); app.tick(now+=50); live=terminal_body();
+            assert(live!=history); // RX-only Enter returns to live output.
+            for (auto keys:{std::pair<uint32_t,uint32_t>{'f','x'},{'F','X'},{Up,Down}}) {
+                press(app,keys.first); app.tick(now+=50); auto line=terminal_body();
+                app.handle({keys.first,true,true}); app.tick(now+=100); assert(terminal_body()==line);
+                app.tick(now+=549); assert(terminal_body()==line);
+                app.tick(now+=1); auto top=terminal_body(); assert(top!=line && top!=live);
+                app.handle({keys.first,false});
+                press(app,keys.first); app.tick(now+=50); assert(terminal_body()==top); // Top clamps safely.
+                app.handle({keys.first,false});
+                press(app,keys.second); app.tick(now+=699); assert(terminal_body()!=live);
+                app.tick(now+=1); assert(terminal_body()==live); app.handle({keys.second,false});
+                press(app,keys.first); app.tick(now+=50); line=terminal_body();
+                app.handle({keys.first,false}); app.tick(now+=800); assert(terminal_body()==line); // Released taps never jump.
+                press(app,keys.second); app.tick(now+=50); assert(terminal_body()==live); app.handle({keys.second,false});
+            }
             for(char c:std::string("fzxcABC")) press(app,c);
             press(app,'c',true); press(app,Tab); press(app,Enter); app.tick(now+=50);
             char tx[32]; assert(read(master,tx,sizeof(tx))<0); // No keys or ANSI replies escape RX-only.

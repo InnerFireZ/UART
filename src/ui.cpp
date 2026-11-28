@@ -102,6 +102,7 @@ Terminal& App::receive_terminal() {
     return settings_.log_view?log_terminal_:settings_.hex?hex_terminal_:terminal_;
 }
 void App::set_page(int page) {
+    scroll_key_=0;
     page_=page; action_=4; typing_=false; menu_dirty_=true;
     lv_obj_clean(body_); lv_obj_invalidate(body_);
     render();
@@ -156,7 +157,7 @@ void App::render_pins() {
 void App::render_help() {
     lv_obj_clean(body_);
     const char* lines[]={"4 Link / Unlink  5 Baud  6 Power", "7 Tools  8 Menu  / keys below the LCD",
-        "Enter: type to target / numbers stay numbers", "Tap Esc: controls   Hold Esc: quit",
+        "F/X: scroll   Hold: top / bottom", "Tap Esc: controls   Hold Esc: quit",
         "Ctrl+[: send target ESC  /  Tab: completion", "Ctrl+C/D/Z: target  Alt+Up/Down: history",
         "V: text / hex / LOG   F/X/Z/C: navigate"};
     for (int i=0;i<7;++i) label(body_,1,i*14,lines[i],i==5?red:white);
@@ -226,6 +227,8 @@ void App::render() {
     lv_label_set_text(state_,state);
     lv_obj_set_style_text_color(state_,lv_color_hex(serial_.connected()||live_?red:muted),0);
     lv_label_set_text(mode_,page_!=0?"F/X/Z/C + ENTER":typing_?"TYPING / ESC CONTROLS":settings_.log_view?"LOG MONITOR":settings_.rx_only?"MONITOR":"ENTER TO TYPE");
+    if (page_==0 && !typing_ && receive_terminal().scroll)
+        lv_label_set_text(mode_,settings_.log_view?"LOG / HISTORY":settings_.hex?"HEX / HISTORY":"TEXT / HISTORY");
     lv_obj_set_style_text_color(mode_,lv_color_hex(typing_?red:muted),0);
     char counts[80];
     snprintf(counts,sizeof(counts),"R%llu T%llu",static_cast<unsigned long long>(live_?last_stats_rx_:serial_.received),static_cast<unsigned long long>(serial_.transmitted));
@@ -528,6 +531,7 @@ void App::handle(const KeyEvent& event) {
         }
     }
     try {
+    if (scroll_key_ && (!e.pressed || e.key!=scroll_key_)) scroll_key_=0;
     bool tap=escape_.update(e,now_);
     if (e.key==Escape) {
         if (!tap) return;
@@ -617,6 +621,11 @@ void App::handle(const KeyEvent& event) {
         if (e.alt && e.key==End) { term.page(-10000); return; }
         if (!typing_) {
             if (!e.ctrl && !e.alt && (e.key=='v' || e.key=='V')) { selection_=14; modify_setting(1); return; }
+            if (!e.ctrl && !e.alt && (e.key==Up || e.key==Down)) {
+                if (e.repeat) return;
+                scroll_key_=e.key; scroll_started_=now_;
+                term.page(e.key==Up?1:-1); return;
+            }
             if (e.key==Enter) {
                 if (settings_.rx_only) { term.page(-10000); menu_dirty_=true; return; }
                 if (!serial_.connected() && !live_) throw std::runtime_error("Press 4 Link first, then Enter to type to the target");
@@ -645,6 +654,11 @@ void App::handle(const KeyEvent& event) {
 void App::tick(uint64_t now) {
     now_=now;
     if (escape_.expired(now)) { quit_=true; return; }
+    // The Cardputer keypad has no EV_REP; time holds independently of repeat events.
+    if (scroll_key_ && now-scroll_started_>=700) {
+        if (page_==0 && !typing_ && !overlay_) receive_terminal().page(scroll_key_==Up?10000:-10000);
+        scroll_key_=0;
+    }
     if (page_==5 && !overlay_ && now-power_refreshed_>=1000) { menu_dirty_=true; power_refreshed_=now; }
     try { serial_.pump([this](std::string_view b){ on_receive(b); },now); }
     catch (const std::exception& e) {

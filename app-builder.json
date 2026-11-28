@@ -1,12 +1,12 @@
 {
   "package_name": "cardputer-uart",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "app_name": "UART",
   "bin_name": "cardputer-uart",
   "description": "UART serial console for Cardputer Zero",
   "store": {
     "summary": "UART console with quick keys, baud control, 5V switches and captures",
-    "description": "Serial debugging with 4-8 action keys below the display: Link, Baud, Power, Tools and Menu. Enter switches to shell typing; Esc returns to controls; hold Esc exits. The top CAP header uses the printed G14 (TX), G15 (RX) and GND pads, with a clear crossed-wire guide. Includes live baud changes, serial framing options, ANSI terminal, selectable text/hex/LOG packet views (V in controls), RX-only mode, text/hex send, captures, scrollback, font sizes and custom text colors. Top CAP startup and linking automatically enable the required UART buffer and header 5VOUT (pin 6). Leave pin 6 disconnected for passive RX. The Power page shows CAP I/O and Grove 5V; manual enabling requires confirmation. LOG view extracts readable text from supported binary debug packets; raw captures stay unfiltered. Outputs enabled here switch off on clean exit. UART signals stay fixed at 3.3V TTL; external level conversion is required for other signal voltages. Hardware and drivers determine supported formats and speeds. Black UI, neon-red controls and white terminal text by default.",
+    "description": "Serial debugging with 4-8 action keys below the display: Link, Baud, Power, Tools and Menu. Enter switches to shell typing; Esc returns to controls; hold Esc exits. The top CAP header uses the printed G14 (TX), G15 (RX) and GND pads, with a clear crossed-wire guide. Includes live baud changes, serial framing options, ANSI terminal, selectable text/hex/LOG packet views (V in controls, F/X to scroll, hold for top/bottom), RX-only mode, text/hex send, captures, scrollback, font sizes and custom text colors. Top CAP startup and linking automatically enable the required UART buffer and header 5VOUT (pin 6). Leave pin 6 disconnected for passive RX. The Power page shows CAP I/O and Grove 5V; manual enabling requires confirmation. LOG view extracts readable text from supported binary debug packets; raw captures stay unfiltered. Outputs enabled here switch off on clean exit. UART signals stay fixed at 3.3V TTL; external level conversion is required for other signal voltages. Hardware and drivers determine supported formats and speeds. Black UI, neon-red controls and white terminal text by default.",
     "categories": ["Development", "Hardware & IoT"],
     "screenshots": ["screenshots/terminal.png", "screenshots/baud.png", "screenshots/power.png", "screenshots/pins.png", "screenshots/setup.png", "screenshots/tools.png"],
     "icon": "assets/uart.png",

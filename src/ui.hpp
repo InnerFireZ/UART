@@ -25,6 +25,8 @@ class App {
     bool menu_dirty_=true, live_=false;
     bool typing_=false;
     uint64_t now_=0, rendered_=0, offset_=0;
+    uint32_t scroll_key_=0;
+    uint64_t scroll_started_=0;
     uint64_t power_refreshed_=0;
     uint64_t last_stats_rx_=0, last_stats_tx_=0;
     std::string hex_pending_;
