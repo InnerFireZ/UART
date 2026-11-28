@@ -41,6 +41,15 @@ Core checks use real Linux pseudoterminals, not mocked serial write calls.
 - Header/Grove 5V switches use simulated sysfs files: confirmation/cancel,
   repeat-key suppression, clean-exit switch-off, already-on preservation,
   no re-enable on exit and independent cleanup after one output fails.
+- CAP startup enables only the header supply; hold-Esc/main-loop shutdown
+  releases it, pre-existing power is preserved, and a missing power control
+  produces a notice. Demo, USB/custom and Grove startup leave supplies off.
+- LOG decoder handles every chunk boundary, noise, invalid XOR/length,
+  empty/binary/control-character payloads, maximum-sized packets and reset.
+  Settings retain old text/hex files and reject conflicting receive views.
+  PTY UI checks render LOG text, preserve raw capture packets, emit no TX in
+  RX-only, cycle all three views with V and Setup arrows, and keep V ordinary
+  while typing.
 
 Host tests do not validate GPIO voltage, pin routing, real UART baud accuracy,
 native-driver framing support or device launcher/input/display permissions.

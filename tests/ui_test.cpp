@@ -39,6 +39,7 @@ int main() {
     auto esc=[&](App& app) { press(app,Escape); app.tick(now+=100); app.handle({Escape,false}); };
     {
         App app(false,rails); app.tick(now);
+        assert(!rail_status.on(0)); // USB/custom must not enable the CAP supply.
         press(app,'4'); // The below-display Link button opens the port.
         assert(write(master,"target ready\r\n",14)==14); app.tick(now+=50);
         char byte;
@@ -55,9 +56,9 @@ int main() {
         press(app,Enter); // Typing mode.
         app.handle({Enter,true,true}); app.tick(now+=50);
         assert(read(master,&byte,1)<0); // Holding the entry key must not send a newline.
-        for (char c:std::string("45678")) press(app,c);
+        for (char c:std::string("45678vV")) press(app,c);
         app.tick(now+=50);
-        char digits[16]; assert(read(master,digits,sizeof(digits))==5 && std::string(digits,5)=="45678");
+        char digits[16]; assert(read(master,digits,sizeof(digits))==7 && std::string(digits,7)=="45678vV");
         press(app,'c',true); app.tick(now+=50);
         assert(read(master,&byte,1)==1 && byte=='\x03');
         press(app,'[',true); app.tick(now+=50); assert(read(master,&byte,1)==1 && byte=='\x1b');
@@ -232,11 +233,24 @@ int main() {
         rx.route=0; rx.device="/dev/ttyS0"; rx.rx_only=true; rx.save(config_path());
         {
             App app(false,rails); app.tick(now+=1000);
+            assert(rail_status.on(0) && !rail_status.on(1)); // CAP UART buffer needs header power.
             assert(!find_label(lv_screen_active(),"TOP CAP HEADER"));
             assert(find_label(lv_screen_active(),"MONITOR"));
             press(app,Enter); app.tick(now+=50);
             assert(!find_label(lv_screen_active(),"NOTICE"));
+            press(app,Escape); app.tick(now+=700); assert(app.quit());
+            app.shutdown(); // The main loop runs this after quit().
+            assert(!rail_status.on(0)); // Hold-Esc releases power enabled at startup.
         }
+        assert(!rail_status.on(0));
+        std::ofstream(rails/"ext_5v_out/brightness")<<"1\n";
+        { App app(false,rails); assert(rail_status.on(0)); }
+        assert(rail_status.on(0)); // Preserve a supply already enabled before launch.
+        std::ofstream(rails/"ext_5v_out/brightness")<<"0\n";
+        { App app(true,rails); assert(!rail_status.on(0)); }
+        { App app(false,rails/"missing"); assert(find_label(lv_screen_active(),"NOTICE")); }
+        rx.route=1; rx.save(config_path());
+        { App app(false,rails); assert(!rail_status.on(0) && !rail_status.on(1)); }
         rx.route=2; rx.device=name;
         auto terminal_pixels=[]() {
             auto* shot=lv_snapshot_take(lv_screen_active(),LV_COLOR_FORMAT_RGB888); assert(shot);
@@ -247,15 +261,20 @@ int main() {
             }
             lv_draw_buf_destroy(shot); return count;
         };
-        for (bool hex:{false,true}) {
-            rx.hex=hex; rx.save(config_path());
+        for (int view=0;view<3;++view) {
+            rx.hex=view==1; rx.log_view=view==2; rx.save(config_path());
             App app(false,rails); app.tick(now+=1000); press(app,'4'); app.tick(now+=50);
             assert(find_label(lv_screen_active(),"RX ONLY"));
             unsigned before=terminal_pixels();
             press(app,Enter); app.tick(now+=50);
-            assert(find_label(lv_screen_active(),"MONITOR"));
+            assert(find_label(lv_screen_active(),view==2?"LOG MONITOR":"MONITOR"));
             assert(!find_label(lv_screen_active(),"NOTICE"));
-            const std::string input="RX_MONITOR_OK\r\n\x1b[5n";
+            std::string input="RX_MONITOR_OK\r\n\x1b[5n";
+            if (view==2) {
+                std::string header(8,'\0'); header[0]=0x7e; header[1]=21; header[2]=1; header[3]=header[0]^header[1]^header[2];
+                input=header+"RX_MONITOR_OK!";
+                press(app,'g',true); esc(app); // LOG display must still capture exact raw packets.
+            }
             assert(write(master,input.data(),input.size())==static_cast<ssize_t>(input.size()));
             app.tick(now+=150);
             assert(terminal_pixels()>before+100); // Received bytes actually render in the terminal body.
@@ -263,9 +282,32 @@ int main() {
             press(app,'c',true); press(app,Tab); press(app,Enter); app.tick(now+=50);
             char tx[32]; assert(read(master,tx,sizeof(tx))<0); // No keys or ANSI replies escape RX-only.
             press(app,'8'); esc(app); app.tick(now+=50);
-            assert(find_label(lv_screen_active(),"MONITOR"));
+            assert(find_label(lv_screen_active(),view==2?"LOG MONITOR":"MONITOR"));
             assert(!find_label(lv_screen_active(),"TOP CAP HEADER"));
+            if (view==2) {
+                press(app,'g',true); esc(app);
+                auto directory=data_path()/"captures";
+                bool found=false;
+                for (const auto& file:std::filesystem::directory_iterator(directory)) {
+                    std::ifstream f(file.path(),std::ios::binary);
+                    std::string raw((std::istreambuf_iterator<char>(f)),{});
+                    found|=raw==input;
+                }
+                assert(found);
+            }
+            press(app,'v'); app.tick(now+=50);
+            auto next=Settings::load(config_path());
+            assert(next.hex==((view+1)%3==1) && next.log_view==((view+1)%3==2));
+            press(app,'8'); press(app,'z'); esc(app); // Setup arrows cycle the view back.
+            auto previous=Settings::load(config_path());
+            assert(previous.hex==(view==1) && previous.log_view==(view==2));
             press(app,Escape); app.tick(now+=700); assert(app.quit());
+        }
+        rx.hex=false; rx.log_view=true; rx.rx_only=false; rx.save(config_path());
+        {
+            App app(false,rails); app.tick(now+=1000); press(app,'4');
+            assert(write(master,"\x1b[5n",4)==4); app.tick(now+=50);
+            char tx[32]; assert(read(master,tx,sizeof(tx))<0); // Binary LOG cannot trigger background ANSI replies.
         }
         saved.save(config_path());
     }

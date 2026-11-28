@@ -25,11 +25,37 @@ int main() {
     { auto bad=s; bad.route=0; bad.flow=1; rejects([&]{bad.validate();}); }
     { auto bad=s; bad.rx_only=true; bad.flow=2; rejects([&]{bad.validate();}); }
     { auto bad=s; bad.device="/tmp/not-a-tty"; rejects([&]{bad.validate();}); }
+    { auto log_settings=s; log_settings.log_view=true; log_settings.save(root/"log-settings");
+      assert(Settings::load(root/"log-settings").log_view);
+      log_settings.hex=true; rejects([&]{log_settings.validate();}); }
+    { std::ofstream(root/"legacy")<<"hex 1\n"; auto legacy=Settings::load(root/"legacy");
+      assert(legacy.hex && !legacy.log_view); }
     assert(parse_hex("00 ff 41\n7f")==std::string("\0\xff\x41\x7f",4));
     rejects([]{parse_hex("A");}); rejects([]{parse_hex("ZZ");});
     assert(line_ending(0)=="\r" && line_ending(1)=="\n" && line_ending(2)=="\r\n" && line_ending(3).empty());
     auto dump=hex_dump(std::string("\0A\xff",3),16);
     assert(dump.find("00000010")!=std::string::npos && dump.find("00 41 ff")!=std::string::npos && dump.find(".A.")!=std::string::npos);
+
+    // LOG uses an eight-byte header, byte-count length and XOR header check.
+    auto packet=[](std::string_view payload) {
+        std::string bytes(8,'\0'); bytes[0]=0x7e; bytes[1]=static_cast<char>(8+payload.size());
+        bytes[2]=0x21; bytes[3]=bytes[0]^bytes[1]^bytes[2]; bytes.append(payload); return bytes;
+    };
+    const auto binary=packet(std::string("\0\x80\xff~",4));
+    const auto text=packet("LOG ready");
+    const auto stream=std::string("noise\x7e\x07\0\0",9)+packet("")+binary+text+packet("next message");
+    for (size_t chunk=1;chunk<=stream.size();++chunk) {
+        LogDecoder decoder; std::string decoded;
+        for (size_t pos=0;pos<stream.size();pos+=chunk) decoded+=decoder.feed(std::string_view(stream).substr(pos,chunk));
+        assert(decoded=="LOG ready\r\nnext message\r\n");
+    }
+    LogDecoder decoder;
+    auto broken=text; broken[3]^=1;
+    assert(decoder.feed(broken+packet("bad\x1b[5n")+text)=="LOG ready\r\n");
+    assert(decoder.feed(text.substr(0,7)).empty()); decoder.clear();
+    assert(decoder.feed(text)=="LOG ready\r\n");
+    assert(decoder.feed(packet(std::string(247,'A')))==std::string(247,'A')+"\r\n");
+    assert(decoder.feed(std::string(100000,'x')+text)=="LOG ready\r\n");
 
     std::string output;
     Terminal terminal(4,20,[&](std::string_view b){output.append(b);});

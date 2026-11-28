@@ -8,8 +8,7 @@ connector's power pins disconnected when the target has its own supply.
 
 For the top header, use the **printed labels first**: **G14** is Cardputer TX,
 **G15** is Cardputer RX, and **GND** is ground. The physical pin numbers below
-are additional identifiers. The app's idle screen and pin guide show these
-same labels.
+are additional identifiers. The app's pin guide shows these same labels.
 
 | Connection | Cardputer Zero | Target |
 | --- | --- | --- |
@@ -19,7 +18,7 @@ same labels.
 | Grove yellow | GPIO14 TX in UART mode | RX |
 | Grove white | GPIO15 RX in UART mode | TX |
 | Grove black | GND | GND |
-| Header power | Pin 6 / 5VOUT | Optional 5V supply only |
+| Header power | Pin 6 / 5VOUT | Live when CAP I/O is enabled; leave unused for passive RX |
 | Header input | Pin 2 / 5VIN | Not a UART connection; leave disconnected |
 | Grove red | 5 V supply, not serial logic | Optional 5V supply only |
 
@@ -27,6 +26,16 @@ Grove and the header share GPIO14/15. Connect one target at a time: two
 target TX outputs on the shared RX line can contend. Other exposed pins are
 GPIO, SPI, I2C or switched USB, not extra freely assignable UART channels.
 The internal Bluetooth UART is not a user debug connector.
+
+The top CAP UART passes through a powered buffer. In the
+[official schematic, page 7](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1243/C154-CardputerZERO_SCH_V0.6.1_20260702.pdf),
+U37's VCCB and OE use EXT_3V3, generated from EXT_5VOUT by U25. With header
+power off, a valid external UART signal may never reach the processor.
+UART therefore enables CAP power on startup when the saved connection is
+Top CAP, and before linking that route. This also makes **pin 6 output 5V**.
+For RX-only monitoring of an independently powered target, use **G15 and GND
+only**, leaving G14, 5VOUT and 5VIN disconnected. USB/custom and Grove routes
+do not automatically enable either power output.
 
 ## Device nodes and formats
 
@@ -73,12 +82,13 @@ Settings app, or configure it once as an administrator:
 echo 0 | sudo tee /sys/class/leds/grove_fun/brightness
 ```
 
-The **6 Power** page reads `ext_5v_out/brightness` (top header 5VOUT) and
-`grove_5v_out/brightness`. It asks for **6 Enable** before switching either
-output on. Off is immediate. Outputs switched on by the app are switched off
-on clean exit; an output already on is left alone unless operated here.
-No output is enabled automatically when connecting, changing baud or starting
-the app. The two switches need write access, normally through the GPIO group.
+The **6 Power** page reads `ext_5v_out/brightness` (CAP I/O plus top header
+5VOUT) and `grove_5v_out/brightness`. Manual enabling asks for **6 Enable**;
+Top CAP startup/linking enables its required buffer automatically. Off is
+immediate and also disables CAP UART reception until enabled again. Outputs
+switched on by the app are switched off on clean exit; an output already on
+is left alone unless operated here. The switches need write access, normally
+through the GPIO group. A startup power error appears as a notice.
 
 These are separate power supplies, not selectable UART signal voltages.
 G14/G15 remain 3.3 V TTL. Never connect a 5 V supply to either signal pad.
@@ -99,3 +109,23 @@ USB adapters may assert modem lines when opened according to their drivers.
 RTS/CTS, DTR and RTS are not wired to the native header UART pins. They are
 offered only in USB/custom mode, and ioctl errors are displayed if unsupported.
 No hardware baud measurement or automatic pin probing is implemented.
+
+## Binary LOG view
+
+Normal terminal mode interprets incoming bytes as VT100/ANSI. A target that
+sends binary records can display symbols and control characters even when
+its text messages are intact. Hex view shows the actual bytes.
+
+The optional LOG view supports the framing used by the reference reader:
+`7E`, one-byte total packet size (8–255), sequence byte, XOR of those first
+three bytes, then four metadata bytes and the payload. It emits a line only
+when the payload is nonempty printable ASCII (32–126). Other binary records,
+invalid headers and leading noise are skipped. Partial packets wait for
+the next read, with at most 254 buffered bytes between calls. The header XOR
+is a format check, not a payload checksum or proof of electrical accuracy.
+
+Press **V** in terminal controls to cycle **text → hex → LOG**, or use
+**Setup > Receive view** with Z/C. In shell typing, V remains an ordinary
+letter. The selected view is saved. LOG history, fonts, colors, scrollback
+and clear work like other views. Raw captures and RX byte counts remain
+unfiltered. LOG view does not send automatic ANSI replies.

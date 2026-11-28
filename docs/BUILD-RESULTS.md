@@ -1,5 +1,46 @@
 # Delivered build results
 
+## Readable binary LOG messages: 0.2.7
+
+After enabling CAP power, the real Cardputer received data at configured
+2,000,000 baud, 8N1, RX-only. The user's capture contained valid `7E` LOG
+packets with readable text mixed with binary payloads. The laptop reference
+reader filters those packets, while the standard terminal displays raw data.
+
+The selectable LOG view applies the same header and printable-payload rules.
+V cycles text/hex/LOG from terminal controls; Setup arrows also select it.
+Raw captures remain unmodified. Tests cover fragmentation, invalid headers,
+binary records, reset, persisted settings, rendered output, RX-only no-TX,
+view navigation and exact raw capture contents.
+
+Both core and LVGL UI suites passed (2/2); native and ARM64 builds completed
+without warnings. Offline replay of the real 63,044-byte Cardputer capture
+found 1,135 valid LOG packets and 486 printable messages. The production
+decoder matched the reference reader exactly at eight read chunk sizes,
+including one byte at a time. Current official store metadata and install-path
+checks passed with no blocking errors; localization remains an optional
+advisory and title/share-code uniqueness is checked by the store on submission.
+
+## CAP UART buffer power: 0.2.6
+
+Live read-only diagnosis found ttyS0 correctly open in RX-only at 2M8N1,
+with user access, receiver enabled and zero hardware RX bytes. Header power
+was off. The official board schematic shows the CAP UART buffer's supply and
+enable depend on the switched header rail. Earlier guidance incorrectly
+described this rail as optional target power only.
+
+Top CAP startup and linking now enable that rail through the existing power
+ownership/cleanup code. This also energizes 5VOUT pin 6; leave it disconnected
+for passive monitoring. Clean exit disables power enabled here and preserves
+power that was already on. USB/custom, Grove and demo do not auto-enable it.
+
+A failing-before-fix LVGL regression reproduced missing startup power. Tests
+cover startup, shutdown after hold-Esc, pre-existing supply preservation,
+unavailable controls and the excluded routes. After the user opened 0.2.6 and
+linked, CAP power read 255 and the hardware RX total increased from 0 to
+12,135, then 12,313 bytes during observation, with TX remaining zero. No laptop
+USB UART, target transmission or target power control was used for diagnosis.
+
 ## RX-only monitor screen: 0.2.5
 
 A regression test reproduced the terminal being replaced by the top-header

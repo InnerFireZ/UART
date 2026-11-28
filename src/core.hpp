@@ -14,7 +14,7 @@ struct Settings {
     int route = 0; // Header, Grove, USB/custom tty.
     int baud = 115200, bits = 8, parity = 0, stops = 1, flow = 0;
     int ending = 0, backspace = 1, font = 0;
-    bool echo = false, rx_only = false, ansi = false, hex = false;
+    bool echo = false, rx_only = false, ansi = false, hex = false, log_view = false;
     uint32_t color = 0xffffff;
     void validate() const;
     static Settings load(const std::filesystem::path& path);
@@ -28,6 +28,13 @@ std::string parse_hex(std::string_view input);
 std::string hex_dump(std::string_view bytes, uint64_t offset);
 void set_baud(int fd, int baud);
 int get_baud(int fd);
+
+class LogDecoder {
+    std::string pending_;
+public:
+    std::string feed(std::string_view bytes);
+    void clear() { pending_.clear(); }
+};
 
 class Serial {
     int fd_ = -1;

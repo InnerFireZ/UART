@@ -1,4 +1,5 @@
 #include "core.hpp"
+#include <algorithm>
 #include <array>
 #include <cerrno>
 #include <cstring>
@@ -62,6 +63,7 @@ fs::path config_path() { return user_path("XDG_CONFIG_HOME", ".config") / "setti
 fs::path data_path() { return user_path("XDG_DATA_HOME", ".local/share"); }
 
 void Settings::validate() const {
+    if (hex && log_view) throw std::runtime_error("Choose one receive view");
     if (!tty_path(device) || device.size() > 256 || device.find_first_of("\r\n") != std::string::npos ||
         route < 0 || route > 2 || baud < 50 || baud > 4000000 || bits < 5 || bits > 8 ||
         parity < 0 || parity > 4 || stops < 1 || stops > 2 || flow < 0 || flow > 2 ||
@@ -94,6 +96,7 @@ Settings Settings::load(const fs::path& path) {
         else if (key == "rx_only") f >> s.rx_only;
         else if (key == "ansi") f >> s.ansi;
         else if (key == "hex") f >> s.hex;
+        else if (key == "log_view") f >> s.log_view;
         else if (key == "color") f >> std::hex >> s.color >> std::dec;
         else throw std::runtime_error("Unknown setting: " + key);
         if (!f) throw std::runtime_error("Corrupt UART settings: " + key);
@@ -108,7 +111,7 @@ void Settings::save(const fs::path& path) const {
     out << "device " << std::quoted(device) << '\n';
 #define SAVE(x) out << #x " " << x << '\n'
     SAVE(route); SAVE(baud); SAVE(bits); SAVE(parity); SAVE(stops); SAVE(flow);
-    SAVE(ending); SAVE(backspace); SAVE(font); SAVE(echo); SAVE(rx_only); SAVE(ansi); SAVE(hex);
+    SAVE(ending); SAVE(backspace); SAVE(font); SAVE(echo); SAVE(rx_only); SAVE(ansi); SAVE(hex); SAVE(log_view);
 #undef SAVE
     out << "color " << std::hex << color << '\n';
     std::string temp = path.string() + ".XXXXXX";
@@ -122,6 +125,28 @@ void Settings::save(const fs::path& path) const {
         if (rename(temp.c_str(), path.c_str()) < 0) fail("Replace settings");
     } catch (...) { if (fd >= 0) close(fd); unlink(temp.c_str()); throw; }
 }
+std::string LogDecoder::feed(std::string_view bytes) {
+    std::string text;
+    for (char byte:bytes) {
+        pending_+=byte;
+        while (!pending_.empty()) {
+            if (static_cast<unsigned char>(pending_[0])!=0x7e) { pending_.erase(0,1); continue; }
+            if (pending_.size()<4) break;
+            auto size=static_cast<unsigned char>(pending_[1]);
+            if (size<8 || (pending_[0]^pending_[1]^pending_[2]^pending_[3])) {
+                pending_.erase(0,1); continue;
+            }
+            if (pending_.size()<size) break;
+            auto payload=std::string_view(pending_).substr(8,size-8);
+            if (!payload.empty() && std::all_of(payload.begin(),payload.end(),[](unsigned char c){return c>=32 && c<=126;})) {
+                text.append(payload); text.append("\r\n");
+            }
+            pending_.erase(0,size);
+        }
+    }
+    return text;
+}
+
 std::vector<std::string> serial_devices() {
     std::vector<std::string> out;
     for (auto p : {"/dev/serial0", "/dev/ttyS0", "/dev/ttyAMA0"})

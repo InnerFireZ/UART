@@ -13,6 +13,8 @@ class App {
     PowerRails power_;
     Terminal terminal_;
     Terminal hex_terminal_;
+    Terminal log_terminal_;
+    LogDecoder log_decoder_;
     HoldEscape escape_;
     lv_obj_t *subtitle_, *state_, *mode_, *stats_, *body_, *footer_, *overlay_=nullptr;
     lv_obj_t *overlay_text_=nullptr;
@@ -29,6 +31,7 @@ class App {
     uint64_t hex_updated_=0;
     bool quit_=false;
     void layout();
+    Terminal& receive_terminal();
     void render();
     void render_menu();
     void render_pins();

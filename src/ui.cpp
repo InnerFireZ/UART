@@ -50,9 +50,15 @@ VTermModifier modifier(const KeyEvent& e) {
 }
 App::App(bool demo,std::filesystem::path power_root)
     : power_(std::move(power_root)),
-      terminal_(8,51,[this](std::string_view b) { if (!settings_.rx_only && serial_.connected()) transmit(b); }),
-      hex_terminal_(8,51,{}) {
-    try { if (!demo) settings_=Settings::load(config_path()); }
+      terminal_(8,51,[this](std::string_view b) { if (!settings_.rx_only && !settings_.log_view && serial_.connected()) transmit(b); }),
+      hex_terminal_(8,51,{}), log_terminal_(8,51,{}) {
+    try {
+        if (!demo) {
+            settings_=Settings::load(config_path());
+            // The CAP UART buffer shares its supply with header 5VOUT.
+            if (settings_.route==0) power_.set(0,true);
+        }
+    }
     catch (const std::exception& e) { notice_=e.what(); }
     auto* root=lv_screen_active(); lv_obj_remove_style_all(root);
     lv_obj_set_style_bg_color(root,lv_color_hex(0),0); lv_obj_set_style_bg_opa(root,LV_OPA_COVER,0);
@@ -89,7 +95,11 @@ void App::layout() {
     int height=settings_.font ? mono12.line_height : mono10.line_height;
     terminal_.resize(104/height,settings_.font?43:51);
     hex_terminal_.resize(104/height,settings_.font?43:51);
+    log_terminal_.resize(104/height,settings_.font?43:51);
     menu_dirty_=true;
+}
+Terminal& App::receive_terminal() {
+    return settings_.log_view?log_terminal_:settings_.hex?hex_terminal_:terminal_;
 }
 void App::set_page(int page) {
     page_=page; action_=4; typing_=false; menu_dirty_=true;
@@ -112,7 +122,7 @@ std::string App::setting_value(int n) const {
         case 11: return settings_.font?"12 px / 43 columns":"10 px / 51 columns";
         case 12: return color_hex(settings_.color);
         case 13: return settings_.ansi?"Honor target colors":"Use text color";
-        case 14: return settings_.hex?"HEX + ASCII":"VT100 / ANSI";
+        case 14: return settings_.log_view?"LOG packets / text":settings_.hex?"HEX + ASCII":"VT100 / ANSI";
         case 15: return capture_.active()?"Recording / stop":"Start raw capture";
         case 17: case 18:
             if (settings_.route!=2) return "USB adapter only";
@@ -140,7 +150,7 @@ void App::render_pins() {
     label(body_,1,30,"G15  RX  <--- Target TX  (pin 12)",white,&mono10);
     label(body_,1,44,"GND      ---- Target GND (pin 4)",white,&mono10);
     label(body_,1,61,"3.3V TTL signals / shared with Grove",muted);
-    label(body_,1,76,"5VOUT (pin 6) = optional power only.",red);
+    label(body_,1,76,"CAP UART needs power / pin 6 has 5V.",red);
     label(body_,1,90,"5VIN (pin 2) is an input. Do not use it.",muted);
 }
 void App::render_help() {
@@ -148,7 +158,7 @@ void App::render_help() {
     const char* lines[]={"4 Link / Unlink  5 Baud  6 Power", "7 Tools  8 Menu  / keys below the LCD",
         "Enter: type to target / numbers stay numbers", "Tap Esc: controls   Hold Esc: quit",
         "Ctrl+[: send target ESC  /  Tab: completion", "Ctrl+C/D/Z: target  Alt+Up/Down: history",
-        "F/X/Z/C: navigate   Enter: select / edit"};
+        "V: text / hex / LOG   F/X/Z/C: navigate"};
     for (int i=0;i<7;++i) label(body_,1,i*14,lines[i],i==5?red:white);
 }
 void App::render_actions() {
@@ -200,8 +210,9 @@ void App::render_power() {
         try { return std::string(power_.on(rail)?"ON":"OFF"); }
         catch (...) { return std::string("Unavailable"); }
     };
-    label(body_,2,22,("4  Top CAP 5VOUT / pin 6: "+state(0)).c_str(),action_==4?red:white);
+    label(body_,2,22,("4  CAP I/O + 5VOUT: "+state(0)).c_str(),action_==4?red:white);
     label(body_,2,40,("5  Grove red-wire 5V: "+state(1)).c_str(),action_==5?red:white);
+    label(body_,2,59,"CAP auto-on / leave pin 6 unused for RX.",muted);
     label(body_,2,78,"App-enabled 5V turns off on exit.",muted);
 }
 void App::render_tools() {
@@ -214,7 +225,7 @@ void App::render() {
     const char* state=serial_.connected()||live_ ? (settings_.rx_only?"RX ONLY":"ONLINE") : "OFFLINE";
     lv_label_set_text(state_,state);
     lv_obj_set_style_text_color(state_,lv_color_hex(serial_.connected()||live_?red:muted),0);
-    lv_label_set_text(mode_,page_!=0?"F/X/Z/C + ENTER":settings_.rx_only?"MONITOR":typing_?"TYPING / ESC CONTROLS":"ENTER TO TYPE");
+    lv_label_set_text(mode_,page_!=0?"F/X/Z/C + ENTER":typing_?"TYPING / ESC CONTROLS":settings_.log_view?"LOG MONITOR":settings_.rx_only?"MONITOR":"ENTER TO TYPE");
     lv_obj_set_style_text_color(mode_,lv_color_hex(typing_?red:muted),0);
     char counts[80];
     snprintf(counts,sizeof(counts),"R%llu T%llu",static_cast<unsigned long long>(live_?last_stats_rx_:serial_.received),static_cast<unsigned long long>(serial_.transmitted));
@@ -222,7 +233,7 @@ void App::render() {
     if (page_==0) {
         char sub[120];
         snprintf(sub,sizeof(sub),"%d %d%c%d | %s %s%s",settings_.baud,settings_.bits,"NEOMS"[settings_.parity],settings_.stops,
-            settings_.route==2?"USB":"G14 TX G15 RX",capture_.active()?"REC ":"",(settings_.hex?hex_terminal_.scroll:terminal_.scroll)?"SCROLL":"");
+            settings_.route==2?"USB":"G14 TX G15 RX",capture_.active()?"REC ":"",receive_terminal().scroll?"SCROLL":"");
         lv_label_set_text(subtitle_,sub);
         if (menu_dirty_) lv_obj_clean(body_);
         lv_obj_invalidate(body_);
@@ -240,19 +251,19 @@ void App::render() {
         lv_label_set_text(subtitle_,"BAUD / TARGET SPEED");
         if (menu_dirty_) render_baud();
     } else if (page_==5) {
-        lv_label_set_text(subtitle_,"POWER / SEPARATE 5V OUTPUTS");
+        lv_label_set_text(subtitle_,"POWER / CAP INTERFACE + 5V");
         if (menu_dirty_) render_power();
     } else if (page_==6) {
         lv_label_set_text(subtitle_,"TOOLS / SEND, CAPTURE, WIRING");
         if (menu_dirty_) render_tools();
     }
     render_actions();
-    menu_dirty_=false; terminal_.dirty=hex_terminal_.dirty=false;
+    menu_dirty_=false; terminal_.dirty=hex_terminal_.dirty=log_terminal_.dirty=false;
 }
 void App::draw_terminal(lv_event_t* e) {
     auto* app=static_cast<App*>(lv_event_get_user_data(e));
     if (app->page_!=0) return;
-    auto& t=app->settings_.hex?app->hex_terminal_:app->terminal_;
+    auto& t=app->receive_terminal();
     auto* layer=lv_event_get_layer(e);
     lv_area_t bounds{}; lv_obj_get_coords(app->body_,&bounds);
     auto* font=app->settings_.font?&mono12:&mono10;
@@ -266,7 +277,7 @@ void App::draw_terminal(lv_event_t* e) {
             if (!VTERM_COLOR_IS_DEFAULT_BG(&c.bg)) { auto color=c.bg; t.rgb(color); bg=(color.rgb.red<<16)|(color.rgb.green<<8)|color.rgb.blue; }
         }
         if (c.attrs.reverse) std::swap(fg,bg);
-        bool is_cursor=!app->settings_.hex && !t.scroll && t.cursor_visible && row==cursor.row && col==cursor.col;
+        bool is_cursor=!app->settings_.hex && !app->settings_.log_view && !t.scroll && t.cursor_visible && row==cursor.row && col==cursor.col;
         if (is_cursor) { bg=red; fg=0; }
         lv_area_t area={bounds.x1+col*cw,bounds.y1+row*ch,bounds.x1+(col+1)*cw-1,bounds.y1+(row+1)*ch-1};
         if (bg) {
@@ -363,6 +374,7 @@ void App::on_receive(std::string_view bytes) {
     try { capture_.append(bytes); }
     catch (const std::exception& e) { message(e.what()); }
     terminal_.feed(bytes);
+    log_terminal_.feed(log_decoder_.feed(bytes));
     hex_pending_.append(bytes); hex_updated_=now_;
     while (hex_pending_.size()>=8) {
         hex_terminal_.feed(hex_dump(std::string_view(hex_pending_).substr(0,8),offset_));
@@ -376,7 +388,10 @@ void App::connect_toggle() {
         typing_=false;
         if (!serial_.cleanup_error.empty()) message(serial_.cleanup_error);
     } else {
-        settings_.validate(); serial_.connect(settings_); terminal_.scroll=hex_terminal_.scroll=0;
+        settings_.validate();
+        if (settings_.route==0) power_.set(0,true);
+        serial_.connect(settings_); log_decoder_.clear();
+        terminal_.scroll=hex_terminal_.scroll=log_terminal_.scroll=0;
     }
     menu_dirty_=true;
 }
@@ -427,7 +442,10 @@ void App::modify_setting(int d) {
             settings_.color=colors[(i+d+6)%6]; break;
         }
         case 13: settings_.ansi=!settings_.ansi; break;
-        case 14: settings_.hex=!settings_.hex; break;
+        case 14: {
+            int view=settings_.log_view?2:settings_.hex?1:0;
+            cycle(view,3); settings_.hex=view==1; settings_.log_view=view==2; break;
+        }
         case 15: log_toggle(); return;
         case 16: if (settings_.rx_only) throw std::runtime_error("RX-only blocks BREAK"); serial_.send_break(now_); return;
         case 17: case 18:
@@ -447,14 +465,15 @@ void App::activate_setting() {
 void App::apply_baud(int baud) {
     auto next=settings_; next.baud=baud; next.validate();
     if (serial_.connected()) serial_.change_baud(baud);
+    log_decoder_.clear();
     settings_=next; menu_dirty_=true;
     if (!live_) settings_.save(config_path());
 }
 void App::power_toggle(int rail) {
     if (live_) throw std::runtime_error("Demo mode does not change hardware power");
     if (power_.on(rail)) { power_.set(rail,false); menu_dirty_=true; return; }
-    message(std::string("Enable ")+(rail==0?"TOP CAP 5VOUT (pin 6)":"Grove red-wire 5V")+
-        "?\nTarget must accept 5V. Do not backfeed an already powered target.\nG14/G15 signals remain 3.3V.");
+    message(rail==0?"Enable CAP UART + 5VOUT?\nPin 6 will output 5V. Leave it unused for RX-only. Do not backfeed a powered target.\nG14/G15 signals remain 3.3V.":
+        "Enable Grove red-wire 5V?\nTarget must accept 5V. Do not backfeed an already powered target.\nG14/G15 signals remain 3.3V.");
     confirm_power_=rail; render_actions();
 }
 void App::soft_key(int key) {
@@ -483,7 +502,7 @@ void App::soft_key(int key) {
         if (key==7) open_editor(2,std::to_string(settings_.baud));
     } else if (page_==5) {
         if (key==4 || key==5) power_toggle(key-4);
-        if (key==6) message("Top CAP printed pads:\nG14 = TX to target RX (pin 14)\nG15 = RX from target TX (pin 12)\nGND = ground (pin 4)\n5VOUT = optional 5V power (pin 6).\nThe 3.3V UART signal voltage is fixed. For 1.8V or 5V UART use an external level shifter.");
+        if (key==6) message("Top CAP printed pads:\nG14 = TX to target RX (pin 14)\nG15 = RX from target TX (pin 12)\nGND = ground (pin 4)\nCAP power enables UART + 5VOUT (pin 6). Leave pin 6 unused for RX-only.\nUART signals stay 3.3V TTL.");
         if (key==7) set_page(0);
     } else if (page_==6) {
         if (key==4) open_editor(4,"");
@@ -562,7 +581,7 @@ void App::handle(const KeyEvent& event) {
                 case 'p': set_page(page_==2?0:2); return;
                 case 'h': set_page(page_==3?0:3); return;
                 case 'g': log_toggle(); return;
-                case 'l': terminal_.clear(); hex_terminal_.clear(); hex_pending_.clear(); return;
+                case 'l': terminal_.clear(); hex_terminal_.clear(); log_terminal_.clear(); log_decoder_.clear(); hex_pending_.clear(); return;
                 case 'x': open_editor(4,""); return;
                 case 'y': open_editor(5,""); return;
                 default: break;
@@ -591,12 +610,13 @@ void App::handle(const KeyEvent& event) {
             }
             return;
         }
-        auto& term=settings_.hex?hex_terminal_:terminal_;
+        auto& term=receive_terminal();
         if (e.alt && (e.key==Up||e.key==PageUp||e.key==Down||e.key==PageDown)) {
             term.page((e.key==Up||e.key==PageUp)?term.rows:-term.rows); return;
         }
         if (e.alt && e.key==End) { term.page(-10000); return; }
         if (!typing_) {
+            if (!e.ctrl && !e.alt && (e.key=='v' || e.key=='V')) { selection_=14; modify_setting(1); return; }
             if (e.key==Enter) {
                 if (settings_.rx_only) { term.page(-10000); menu_dirty_=true; return; }
                 if (!serial_.connected() && !live_) throw std::runtime_error("Press 4 Link first, then Enter to type to the target");
@@ -632,7 +652,7 @@ void App::tick(uint64_t now) {
     }
     if (!hex_pending_.empty() && now-hex_updated_>=100) flush_hex();
     bool stats=last_stats_rx_!=serial_.received || last_stats_tx_!=serial_.transmitted;
-    if ((menu_dirty_ || terminal_.dirty || hex_terminal_.dirty || stats) && now-rendered_>=40) {
+    if ((menu_dirty_ || terminal_.dirty || hex_terminal_.dirty || log_terminal_.dirty || stats) && now-rendered_>=40) {
         if (!live_) last_stats_rx_=serial_.received;
         last_stats_tx_=serial_.transmitted; render(); rendered_=now;
     }

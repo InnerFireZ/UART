@@ -4,7 +4,16 @@ A keyboard-driven serial console for **M5Stack Cardputer Zero**, with a native
 320×170 LVGL interface. Black background, neon-red chrome, white terminal text
 by default. Author: [InnerFireZ](https://github.com/InnerFireZ).
 
-Version **0.2.5** keeps the terminal visible in RX-only mode, including before
+Version **0.2.7** adds a selectable **LOG packet view** for this target's
+framed debug stream. In terminal controls, press **V** to cycle text, hex and
+LOG, or change Setup > Receive view. Binary records are hidden in LOG view;
+raw captures retain every byte. This decoder is for the `7E` LOG framing
+described in [hardware notes](docs/HARDWARE.md), not arbitrary binary protocols.
+Version 0.2.6 automatically powers the top CAP UART buffer on startup and
+when linking that connection. This also energizes **5VOUT pin 6**; leave it
+unconnected when monitoring a separately powered target. App-enabled power
+turns off on clean exit. USB/custom and Grove connections do not auto-enable it.
+Version 0.2.5 keeps the terminal visible in RX-only mode, including before
 the first received byte. Enter returns to live RX without a blocking notice.
 Version 0.2.4 uses the store-compliant `cardputer-uart` executable name.
 Version 0.2.3 cleans up the screens after independent interface QA, adds a
@@ -36,22 +45,25 @@ for the ESP32 Cardputer or Cardputer ADV.
 - RX-only mode blocks application TX, BREAK and modem-line changes.
   Software flow control is disabled in this mode to prevent automatic XON/XOFF TX.
 - Hex + ASCII receive view, 1,000 lines of scrollback and raw RX capture files.
+- LOG view extracts printable messages from supported binary LOG packets,
+  including packets split across reads. Switch views without disconnecting.
 - 10/12 px monospace fonts; six color presets or any visible `RRGGBB` color.
   Target ANSI colors can be honored or overridden by the chosen text color.
 - 250 ms BREAK and USB-adapter DTR/RTS controls when supported.
 - Dedicated baud page, including live changes when no TX/BREAK is in progress.
-- Power page for header **5VOUT (pin 6)** and Grove red-wire 5V. Enabling asks
-  for confirmation; outputs enabled by this app turn off on clean exit.
+- Power page for **CAP I/O + 5VOUT (pin 6)** and Grove red-wire 5V. CAP power
+  enables the header UART buffer automatically for the top-header connection;
+  manual enabling asks for confirmation. App-enabled power turns off on clean exit.
   UART logic voltage remains **3.3V TTL** and is not adjustable in software.
 - Settings saved per user, exclusive tty access, serial-state restoration,
   clean 700 ms hold-Esc exit and SIGINT/SIGTERM handling.
 
 ## Install on Cardputer Zero
 
-Copy `dist/cardputer-uart_0.2.5_arm64.deb` to the device, then run:
+Copy `dist/cardputer-uart_0.2.7_arm64.deb` to the device, then run:
 
 ```sh
-sudo apt install ./cardputer-uart_0.2.5_arm64.deb
+sudo apt install ./cardputer-uart_0.2.7_arm64.deb
 ```
 
 Reopen APPLaunch (restart its service if your image does not refresh the list)
@@ -112,7 +124,8 @@ keep their existing behavior.
 | Ctrl+X | Compose text, then Enter to send with configured ending |
 | Ctrl+Y | Compose hex byte pairs, then Enter to send exactly those bytes |
 | Ctrl+G | Start / stop raw RX capture |
-| Ctrl+L | Clear both terminal views and scrollback |
+| V in terminal controls | Cycle text, hex and LOG receive views; ordinary V while typing |
+| Ctrl+L | Clear all receive views, scrollback and partial LOG packet |
 | Alt+Up / Alt+Down | Scroll history by one screen while reception continues |
 | Alt+End | Return to live output |
 | Setup: F / X or Up / Down | Select option |
