@@ -1,0 +1,27 @@
+{
+  "package_name": "cardputer-uart",
+  "version": "0.2.4",
+  "app_name": "UART",
+  "bin_name": "cardputer-uart",
+  "description": "UART serial console for Cardputer Zero",
+  "store": {
+    "summary": "UART console with quick keys, baud control, 5V switches and captures",
+    "description": "Serial debugging with 4-8 action keys below the display: Link, Baud, Power, Tools and Menu. Enter switches to shell typing; Esc returns to controls; hold Esc exits. The top CAP header uses the printed G14 (TX), G15 (RX) and GND pads, with a clear crossed-wire guide. Includes live baud changes, serial framing options, ANSI terminal, RX-only mode, text/hex send, captures, scrollback, font sizes and custom text colors. A separate Power page switches header 5VOUT and Grove 5V with confirmation before enabling. Outputs enabled here switch off on clean exit. UART signals stay fixed at 3.3V TTL; external level conversion is required for other signal voltages. Hardware and drivers determine supported formats and speeds. Black UI, neon-red controls and white terminal text by default.",
+    "categories": ["Development", "Hardware & IoT"],
+    "screenshots": ["screenshots/terminal.png", "screenshots/baud.png", "screenshots/power.png", "screenshots/pins.png", "screenshots/setup.png", "screenshots/tools.png"],
+    "icon": "assets/uart.png",
+    "license": "MIT",
+    "source_repo": "https://github.com/InnerFireZ/UART",
+    "author": {"github": "InnerFireZ", "display_name": "InnerFireZ"},
+    "share_code": "UART",
+    "permissions": {
+      "camera": false,
+      "microphone": false,
+      "imu": false,
+      "network": false,
+      "additional_hardware": true,
+      "background_service": false,
+      "external_display": false
+    }
+  }
+}

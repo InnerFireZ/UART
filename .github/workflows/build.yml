@@ -1,0 +1,27 @@
+name: Build UART
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t uart-builder -f packaging/Dockerfile .
+      - name: Test simulator and build ARM64 package
+        run: |
+          docker run --rm -v "$PWD:/work" uart-builder sh -ec '
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+            cmake --build build -j4
+            ctest --test-dir build --output-on-failure
+            cmake -S . -B build-arm64 -G Ninja -DUART_DESKTOP=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=packaging/aarch64.cmake
+            cmake --build build-arm64 -j4
+            python3 packaging/package.py
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UART-arm64
+          path: dist/*.deb

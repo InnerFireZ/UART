@@ -1,0 +1,241 @@
+#include "ui.hpp"
+#include <cassert>
+#include <fcntl.h>
+#include <iostream>
+#include <fstream>
+#include <pty.h>
+#include <unistd.h>
+
+using namespace uart;
+uint32_t ui_clock=0;
+lv_obj_t* find_label(lv_obj_t* root,const std::string& text) {
+    if (lv_obj_check_type(root,&lv_label_class) && text==lv_label_get_text(root)) return root;
+    for (uint32_t i=0;i<lv_obj_get_child_count(root);++i)
+        if (auto* found=find_label(lv_obj_get_child(root,i),text)) return found;
+    return nullptr;
+}
+lv_obj_t* find_editor(lv_obj_t* root) {
+    if (lv_obj_check_type(root,&lv_textarea_class)) return root;
+    for (uint32_t i=0;i<lv_obj_get_child_count(root);++i)
+        if (auto* found=find_editor(lv_obj_get_child(root,i))) return found;
+    return nullptr;
+}
+int main() {
+    char dir[]="/tmp/uart-ui-test-XXXXXX"; assert(mkdtemp(dir));
+    setenv("XDG_CONFIG_HOME",dir,1); setenv("XDG_DATA_HOME",dir,1);
+    int master,slave; char name[128]; assert(openpty(&master,&slave,name,nullptr,nullptr)==0);
+    close(slave); fcntl(master,F_SETFL,O_NONBLOCK);
+    Settings settings; settings.route=2; settings.device=name; settings.save(config_path());
+    auto rails=std::filesystem::path(dir)/"leds";
+    std::filesystem::create_directories(rails/"ext_5v_out");
+    std::filesystem::create_directories(rails/"grove_5v_out");
+    std::ofstream(rails/"ext_5v_out/brightness")<<"0\n";
+    std::ofstream(rails/"grove_5v_out/brightness")<<"0\n";
+    PowerRails rail_status(rails);
+    lv_init(); assert(lv_sdl_window_create(320,170));
+    lv_tick_set_cb([](){return ui_clock;});
+    uint64_t now=10000;
+    auto press=[](App& app,uint32_t k,bool ctrl=false,bool alt=false) { app.handle({k,true,false,ctrl,alt,false}); };
+    auto esc=[&](App& app) { press(app,Escape); app.tick(now+=100); app.handle({Escape,false}); };
+    {
+        App app(false,rails); app.tick(now);
+        press(app,'4'); // The below-display Link button opens the port.
+        assert(write(master,"target ready\r\n",14)==14); app.tick(now+=50);
+        char byte;
+        press(app,'a'); press(app,'0'); app.tick(now+=50);
+        assert(read(master,&byte,1)<0); // Controls mode must never type to the target.
+        press(app,'5'); press(app,'5'); // Baud page / slower, while still connected.
+        assert(Settings::load(config_path()).baud==57600 && get_baud(master)==57600);
+        press(app,'6'); assert(Settings::load(config_path()).baud==115200 && get_baud(master)==115200);
+        press(app,'7'); press(app,'u',true);
+        for (char c:std::string("123456")) press(app,c);
+        press(app,Enter);
+        assert(Settings::load(config_path()).baud==123456 && get_baud(master)==123456);
+        esc(app); // Controls.
+        press(app,Enter); // Typing mode.
+        app.handle({Enter,true,true}); app.tick(now+=50);
+        assert(read(master,&byte,1)<0); // Holding the entry key must not send a newline.
+        for (char c:std::string("45678")) press(app,c);
+        app.tick(now+=50);
+        char digits[16]; assert(read(master,digits,sizeof(digits))==5 && std::string(digits,5)=="45678");
+        press(app,'c',true); app.tick(now+=50);
+        assert(read(master,&byte,1)==1 && byte=='\x03');
+        press(app,'[',true); app.tick(now+=50); assert(read(master,&byte,1)==1 && byte=='\x1b');
+        press(app,Tab); app.tick(now+=50);
+        auto tab_bytes=read(master,&byte,1);
+        if (tab_bytes!=1 || byte!='\t') std::cerr<<"Tab TX: count="<<tab_bytes<<" byte="<<static_cast<int>(static_cast<unsigned char>(byte))<<"\n";
+        assert(tab_bytes==1 && byte=='\t');
+        esc(app); app.tick(now+=50); assert(read(master,&byte,1)<0); // Esc returns to controls without TX.
+        press(app,'8'); press(app,Up); press(app,Up); // Menu, from baud row back to Connection.
+        press(app,Right); esc(app); // Serial format stays locked while connected.
+        assert(Settings::load(config_path()).route==2);
+        press(app,'o',true); // Disconnect.
+        press(app,'6'); press(app,'6'); press(app,'7'); // Below-display Next / Edit.
+        press(app,'u',true); press(app,'0'); press(app,Enter); // Invalid, preserve saved settings.
+        assert(Settings::load(config_path()).baud==123456); esc(app);
+        press(app,Enter); press(app,'u',true); for (char c:std::string("57600")) press(app,c); press(app,Enter);
+        assert(Settings::load(config_path()).baud==57600);
+        for (int i=0;i<10;++i) press(app,'6'); // Text color.
+        press(app,Right); assert(Settings::load(config_path()).color==0x71ffa0);
+        press(app,Enter); press(app,'u',true); for (char c:std::string("55EAFF")) press(app,c); press(app,Enter);
+        assert(Settings::load(config_path()).color==0x55eaff);
+        press(app,Up); press(app,Right); // Larger terminal font.
+        assert(Settings::load(config_path()).font==1);
+        for (int page=0;page<7;++page) {
+            app.preview(page); app.tick(now+=50); lv_timer_handler();
+            auto* shot=lv_snapshot_take(lv_screen_active(),LV_COLOR_FORMAT_RGB888);
+            assert(shot && shot->header.w==320 && shot->header.h==170); lv_draw_buf_destroy(shot);
+        }
+        app.preview(0); press(app,'4'); // Reconnect.
+        press(app,'7'); press(app,'5'); // Tools / Send hex.
+        for (char c:std::string("00 FF 41")) press(app,c);
+        press(app,Enter); app.tick(now+=50);
+        char bytes[8]; assert(read(master,bytes,8)==3 && bytes[0]==0 && static_cast<unsigned char>(bytes[1])==255 && bytes[2]=='A');
+        press(app,'6'); esc(app); // Tools / Log, close its notice.
+        assert(write(master,"LOG",3)==3); app.tick(now+=50);
+        esc(app); press(app,'6'); // Controls / Power.
+        press(app,'4'); assert(!rail_status.on(0)); // Confirmation must precede an ON write.
+        app.handle({'6',true,true}); assert(!rail_status.on(0)); // No repeat-to-confirm.
+        esc(app); assert(!rail_status.on(0)); // Cancel power.
+        press(app,'4'); press(app,'6'); assert(rail_status.on(0));
+        press(app,'4'); assert(!rail_status.on(0)); // OFF is immediate.
+        press(app,'5'); press(app,'6'); assert(rail_status.on(1));
+        press(app,Escape); app.tick(now+=699); assert(!app.quit());
+        app.tick(++now); assert(app.quit());
+        app.shutdown();
+        assert(!rail_status.on(0) && !rail_status.on(1));
+        int reopened=open(name,O_RDWR|O_NOCTTY|O_NONBLOCK); assert(reopened>=0); close(reopened);
+        assert(std::filesystem::directory_iterator(data_path()/"captures")!=std::filesystem::directory_iterator());
+    }
+    // Printed F/X/Z/C arrows navigate menus, but remain text in typing/editors.
+    {
+        App app(false,rails); app.tick(now+=1000);
+        press(app,'8'); // Menu starts on Connection.
+        press(app,'x'); press(app,'X'); // Down to Baud.
+        press(app,'z'); assert(Settings::load(config_path()).baud==38400);
+        press(app,'c'); assert(Settings::load(config_path()).baud==57600);
+        press(app,'F'); press(app,'f'); // Up to Connection.
+        press(app,'X'); press(app,'x'); // Down to Baud again.
+        press(app,'Z'); assert(Settings::load(config_path()).baud==38400);
+        press(app,'C'); assert(Settings::load(config_path()).baud==57600);
+        press(app,'z',true); press(app,'c',false,true);
+        assert(Settings::load(config_path()).baud==57600); // Modified letters are not menu arrows.
+        esc(app); press(app,'5'); // Dedicated baud page uses the same left/right mapping.
+        press(app,'z'); assert(Settings::load(config_path()).baud==38400);
+        press(app,'C'); assert(Settings::load(config_path()).baud==57600);
+        esc(app); press(app,'4'); press(app,Enter);
+        for (char c:std::string("fzxcFZXC")) press(app,c);
+        app.tick(now+=50);
+        char bytes[32]; auto n=read(master,bytes,sizeof(bytes));
+        assert(n==8 && std::string(bytes,8)=="fzxcFZXC");
+        press(app,'x',true); // Ctrl+X must still open the text editor.
+        for (char c:std::string("fzxcFZXC")) press(app,c);
+        press(app,Enter); app.tick(now+=50); n=read(master,bytes,sizeof(bytes));
+        assert(n==9 && std::string(bytes,9)=="fzxcFZXC\r");
+        esc(app); press(app,'6'); press(app,'4'); // Power confirmation is not a navigation action.
+        press(app,'c'); press(app,'x'); press(app,'f');
+        assert(!rail_status.on(0)); esc(app);
+    }
+    // Every quick page responds to arrows; moving focus never switches a rail.
+    {
+        App app(false,rails); app.tick(now+=1000);
+        press(app,'5'); // Baud: up/right faster, down/left slower.
+        press(app,'f'); assert(Settings::load(config_path()).baud==115200);
+        press(app,'X'); assert(Settings::load(config_path()).baud==57600);
+        press(app,Up); assert(Settings::load(config_path()).baud==115200);
+        press(app,Down); assert(Settings::load(config_path()).baud==57600);
+        esc(app); press(app,'6'); // Power defaults to Header; down selects Grove.
+        press(app,'x'); press(app,'c'); press(app,'z');
+        assert(!rail_status.on(0) && !rail_status.on(1));
+        press(app,Enter); // Grove confirmation; Enter alone still cannot enable.
+        press(app,Enter); assert(!rail_status.on(0) && !rail_status.on(1));
+        press(app,Enter); press(app,'6'); assert(!rail_status.on(0) && rail_status.on(1));
+        app.handle({Enter,true,true}); assert(rail_status.on(1)); // No repeated activation.
+        press(app,Enter); assert(!rail_status.on(1));
+        press(app,'F'); press(app,Enter); press(app,'6'); assert(rail_status.on(0));
+        press(app,Enter); assert(!rail_status.on(0));
+        // Left wraps Header -> Menu, right wraps Menu -> Header.
+        press(app,'z'); press(app,'C'); press(app,Enter); esc(app);
+        esc(app); press(app,'4'); // Connect only to the test PTY.
+        press(app,'7'); press(app,'c'); press(app,Enter); // Tools: Hex editor.
+        for (char c:std::string("46 58 5A 43")) press(app,c);
+        press(app,Enter); app.tick(now+=50);
+        char bytes[8]; auto n=read(master,bytes,sizeof(bytes));
+        assert(n==4 && std::string(bytes,4)=="FXZC");
+        press(app,'z'); press(app,Enter); // Tools: Text editor.
+        for (char c:std::string("fzxc")) press(app,c);
+        press(app,Enter); app.tick(now+=50); n=read(master,bytes,sizeof(bytes));
+        assert(n==5 && std::string(bytes,5)=="fzxc\r");
+        press(app,'x'); press(app,'X'); press(app,'c'); press(app,'Z'); // Focus Log, no activation.
+        press(app,'x'); press(app,Enter); // Pins.
+        press(app,Right); press(app,Enter); // Pins: Baud.
+        press(app,'f'); assert(Settings::load(config_path()).baud==115200);
+        esc(app); press(app,Help); press(app,'c'); press(app,Enter); // Help: Baud.
+        press(app,'x'); assert(Settings::load(config_path()).baud==57600);
+    }
+    // QA regressions: power hints, recoverable input, visible editor tail, unplug.
+    {
+        App app(false,rails); app.tick(now+=1000);
+        press(app,'6'); press(app,'4');
+        assert(!find_label(lv_screen_active(),"F/X or 5/6 Scroll   4 Close"));
+        assert(find_label(lv_screen_active(),"F/X Scroll   Esc Close"));
+        esc(app); esc(app); press(app,'5'); press(app,'7');
+        for (const std::string bad:{"invalid","999999999999999999999999","49","4000001","115200x"}) {
+            press(app,'u',true); for(char c:bad) press(app,c); press(app,Enter);
+            assert(Settings::load(config_path()).baud==57600);
+            auto* editor=find_editor(lv_screen_active()); assert(editor);
+            assert(bad==lv_textarea_get_text(editor));
+            assert(find_label(lv_screen_active(),"Enter 50 to 4000000 baud"));
+        }
+        press(app,'u',true); for(char c:std::string("57600")) press(app,c); press(app,Enter);
+        assert(!find_editor(lv_screen_active()));
+        for (const std::string rate:{"50","100"}) {
+            press(app,'7'); press(app,'u',true); for(char c:rate) press(app,c); press(app,Enter);
+            press(app,'z'); assert(Settings::load(config_path()).baud==50);
+        }
+        press(app,'7'); press(app,'u',true); for(char c:std::string("57600")) press(app,c); press(app,Enter);
+        esc(app); press(app,'4'); press(app,'x',true);
+        assert(find_label(lv_screen_active(),"EDITING"));
+        assert(find_label(lv_screen_active(),"Enter Send   Esc Cancel   Ctrl+U Clear"));
+        std::string long_command(270,'A'); long_command+="END_MARKER";
+        for(char c:long_command) press(app,c);
+        auto* editor=find_editor(lv_screen_active()); assert(editor);
+        lv_obj_update_layout(lv_screen_active());
+        assert(long_command==lv_textarea_get_text(editor));
+        assert(lv_textarea_get_cursor_pos(editor)==long_command.size());
+        ui_clock+=500; lv_anim_refr_now();
+        assert(lv_obj_get_scroll_y(editor)>0);
+        press(app,Home); press(app,'B'); long_command.insert(0,"B");
+        press(app,End); press(app,Left); press(app,Delete); long_command.pop_back();
+        press(app,Enter); app.tick(now+=50);
+        char bytes[512]; auto n=read(master,bytes,sizeof(bytes));
+        assert(n==static_cast<ssize_t>(long_command.size()+1));
+        assert(std::string(bytes,n)==long_command+"\r");
+    }
+    {
+        int unplug_master,unplug_slave; char unplug_name[128];
+        assert(openpty(&unplug_master,&unplug_slave,unplug_name,nullptr,nullptr)==0); close(unplug_slave);
+        auto saved=Settings::load(config_path()); auto temporary=saved; temporary.device=unplug_name; temporary.save(config_path());
+        App app(false,rails); app.tick(now+=1000);
+        press(app,'4'); press(app,Enter); app.tick(now+=50);
+        assert(find_label(lv_screen_active(),"TYPING / ESC CONTROLS"));
+        close(unplug_master); app.tick(now+=50);
+        assert(find_label(lv_screen_active(),"OFFLINE"));
+        assert(find_label(lv_screen_active(),"NOTICE"));
+        esc(app); app.tick(now+=50);
+        assert(find_label(lv_screen_active(),"ENTER TO TYPE"));
+        saved.save(config_path());
+    }
+    // Hold-Esc works on each page and while a notice/editor is open.
+    for (int page=0;page<11;++page) {
+        App app(false,rails); app.tick(now+=1000);
+        if (page<7) app.preview(page);
+        else if (page==7) app.message("Test notice");
+        else if (page==8) press(app,'y',true);
+        else if (page==9) { app.preview(5); press(app,'4'); }
+        else { press(app,'4'); press(app,Enter); }
+        press(app,Escape); app.tick(now+=700); assert(app.quit());
+    }
+    close(master); std::filesystem::remove_all(dir);
+    std::cout<<"UART UI checks passed: 4-8 actions, live baud, typing digits, Ctrl+C/ESC/Tab, settings, colors, hex TX, power confirmation/cleanup and hold-Esc on every page\n";
+}
