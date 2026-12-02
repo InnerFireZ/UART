@@ -31,7 +31,7 @@ Terminal::Terminal(int nr, int nc, std::function<void(std::string_view)> output)
     vterm_screen_set_callbacks(screen_, &callbacks, this);
     vterm_output_set_callback(vt_, [](const char* bytes, size_t len, void* u) {
         auto* t = static_cast<Terminal*>(u);
-        if (t->output_) t->output_({bytes,len});
+        if (t->output_ && !t->suppress_replies_) t->output_({bytes,len});
     }, this);
     vterm_screen_reset(screen_, 1);
 }
@@ -54,7 +54,13 @@ int Terminal::popline(int cols, VTermScreenCell* cells, void* u) {
     t->scroll = std::min(t->scroll, static_cast<int>(t->history_.size()));
     return 1;
 }
-void Terminal::feed(std::string_view bytes) {
+void Terminal::feed(std::string_view bytes, bool reply) {
+    struct RestoreReplies {
+        bool& flag;
+        bool previous;
+        ~RestoreReplies() { flag=previous; }
+    } restore{suppress_replies_,suppress_replies_};
+    suppress_replies_ |= !reply;
     vterm_input_write(vt_,bytes.data(),bytes.size());
     vterm_screen_flush_damage(screen_); dirty = true;
 }

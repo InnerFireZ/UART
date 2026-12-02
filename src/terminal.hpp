@@ -11,6 +11,7 @@ class Terminal {
     VTermScreen* screen_;
     std::deque<std::vector<VTermScreenCell>> history_;
     std::function<void(std::string_view)> output_;
+    bool suppress_replies_ = false;
     static int pushline(int cols, const VTermScreenCell* cells, void* user);
     static int popline(int cols, VTermScreenCell* cells, void* user);
 public:
@@ -20,7 +21,7 @@ public:
     Terminal(int rows, int cols, std::function<void(std::string_view)> output);
     ~Terminal();
     Terminal(const Terminal&) = delete;
-    void feed(std::string_view bytes);
+    void feed(std::string_view bytes, bool reply = true);
     void clear();
     void resize(int rows, int cols);
     void page(int delta);

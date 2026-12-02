@@ -8,7 +8,7 @@
 #include <unistd.h>
 
 namespace uart {
-void KeyTranslator::reset() { *this = {}; }
+void KeyTranslator::reset() { *this = KeyTranslator(cardputer_); }
 KeyEvent KeyTranslator::translate(uint16_t code, int v) {
     bool down = v != 0;
     if (code == KEY_LEFTSHIFT) shift_l_ = down;
@@ -20,6 +20,23 @@ KeyEvent KeyTranslator::translate(uint16_t code, int v) {
     if (code == KEY_CAPSLOCK && v == 1) caps_ = !caps_;
     bool shift = shift_l_ || shift_r_;
     KeyEvent e{0,down,v==2,ctrl_l_||ctrl_r_,alt_l_||alt_r_,shift};
+    if (cardputer_) {
+        // M5Stack's keypad map lists both the current codes and the older codes.
+        static constexpr struct { uint16_t code, legacy; char symbol; } symbols[] = {
+            {26,183,'!'},{27,184,'@'},{39,185,'#'},{40,186,'$'},{41,187,'%'},
+            {43,188,'^'},{51,189,'&'},{52,190,'*'},{53,191,'('},{94,192,')'},
+            {55,193,'~'},{69,194,'`'},{70,212,'_'},{71,196,'-'},{72,195,'+'},
+            {73,209,'='},{74,201,'['},{75,202,']'},{76,199,'{'},{77,200,'}'},
+            {79,211,';'},{80,210,':'},{81,216,'\''},{82,217,'"'},
+            {83,214,'<'},{85,215,'>'},{86,198,'\\'},{89,233,'|'},
+            {90,231,','},{91,232,'.'},{92,197,'/'},{93,213,'?'}
+        };
+        for (auto s : symbols) if (code == s.code || code == s.legacy) {
+            e.key=s.symbol; e.shift=false; return e;
+        }
+    }
+    if (code >= KEY_F1 && code <= KEY_F10) { e.key=Function1+code-KEY_F1; return e; }
+    if (code == KEY_F11 || code == KEY_F12) { e.key=Function12+code-KEY_F12; return e; }
     static const std::pair<uint16_t,char> letters[] = {
         {KEY_A,'a'},{KEY_B,'b'},{KEY_C,'c'},{KEY_D,'d'},{KEY_E,'e'},{KEY_F,'f'},
         {KEY_G,'g'},{KEY_H,'h'},{KEY_I,'i'},{KEY_J,'j'},{KEY_K,'k'},{KEY_L,'l'},
@@ -46,8 +63,8 @@ KeyEvent KeyTranslator::translate(uint16_t code, int v) {
         case KEY_LEFT: e.key=Left; break; case KEY_RIGHT: e.key=Right; break;
         case KEY_HOME: e.key=Home; break; case KEY_END: e.key=End; break;
         case KEY_PAGEUP: e.key=PageUp; break; case KEY_PAGEDOWN: e.key=PageDown; break;
-        case KEY_DELETE: e.key=Delete; break;
-        case KEY_F1: case KEY_HELP: e.key=Help; break;
+        case KEY_INSERT: e.key=Insert; break; case KEY_DELETE: e.key=Delete; break;
+        case KEY_HELP: e.key=Help; break;
         default: break;
     }
     return e;
@@ -78,6 +95,8 @@ void Keyboard::open_device() {
         unsigned long bits[KEY_MAX/(8*sizeof(long))+1]{};
         auto has = [&](int key) { return bits[key/(8*sizeof(long))] & (1UL << (key%(8*sizeof(long)))); };
         if (ioctl(fd,EVIOCGBIT(EV_KEY,sizeof(bits)),bits) >= 0 && has(KEY_A) && has(KEY_ENTER) && has(KEY_ESC)) {
+            char name[128]{};
+            translator_ = KeyTranslator(ioctl(fd,EVIOCGNAME(sizeof(name)-1),name) >= 0 && std::strcmp(name,"tca8418c") == 0);
             fd_=fd; error.clear(); return;
         }
         close(fd);

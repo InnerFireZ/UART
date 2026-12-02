@@ -4,11 +4,16 @@ A keyboard-driven serial console for **M5Stack Cardputer Zero**, with a native
 320×170 LVGL interface. Black background, neon-red chrome, white terminal text
 by default. Author: [InnerFireZ](https://github.com/InnerFireZ).
 
+Version **0.2.9** fixes keyboard transmission in LOG view, supports the
+Cardputer Zero Sym layer and Fn navigation/function keys, and gives the
+connected console its Ctrl and Alt shortcuts while typing. Tap Esc to reach
+UART controls and scrollback.
+
 Version **0.2.8** adds **F/Up** and **X/Down** line scrolling in text, hex and
 LOG while in terminal controls. The header marks history mode; incoming data
 keeps arriving without moving the lines being read. Hold F/Up to jump to the
 oldest saved line; hold X/Down to return to live output. Shell typing keeps native
-arrows and F/X as target input. Alt+Up/Down still scroll by a screen.
+arrows and F/X as target input. Alt+Up/Down scroll by a screen in controls.
 Version 0.2.7 adds a selectable **LOG packet view** for this target's
 framed debug stream. In terminal controls, press **V** to cycle text, hex and
 LOG, or change Setup > Receive view. Binary records are hidden in LOG view;
@@ -124,7 +129,7 @@ keep their existing behavior.
 | Ctrl+[ in typing mode | Send one ESC byte to the target |
 | Ctrl+O | Connect / disconnect |
 | Ctrl+] | Setup / return to terminal |
-| F1 or Ctrl+H | Help |
+| Fn+H, or F1 / Ctrl+H in controls | Help |
 | Ctrl+P | Wiring guide |
 | Ctrl+X | Compose text, then Enter to send with configured ending |
 | Ctrl+Y | Compose hex byte pairs, then Enter to send exactly those bytes |
@@ -133,20 +138,21 @@ keep their existing behavior.
 | F / Up, X / Down in terminal controls | Scroll the selected view up/down one line; header shows HISTORY |
 | Hold F / Up, X / Down in terminal controls for 700 ms | Jump to the top / bottom of saved history |
 | Ctrl+L | Clear all receive views, scrollback and partial LOG packet |
-| Alt+Up / Alt+Down | Scroll history by one screen while reception continues |
-| Alt+End | Return to live output |
+| Page Up / Page Down or Alt+Up / Alt+Down in controls | Scroll history by one screen |
+| Home / End in controls | Jump to oldest saved line / live output |
 | Setup: F / X or Up / Down | Select option |
 | Setup: Z / C or Left / Right | Change option or cycle detected devices / baud / colors |
 | Setup: Enter or 7 | Edit device, custom baud or custom color; activate other options |
 | Editor: Ctrl+U | Clear field |
 | Notice: F / X or Up / Down | Scroll long message |
 
-Fn/Sym key layers are supplied by the device's Linux keyboard driver. In shell
-typing mode, Ctrl+C/D/Z, Tab, arrows, Home/End and Delete go to the target. The app
-shortcuts listed above are reserved; use **Send hex** for a reserved control
-byte, e.g. `08` for Ctrl+H, `18` for Ctrl+X or `0C` for Ctrl+L. Type `5D` to send
-`]` as a hex byte; Ctrl+] is the local setup shortcut. Text/hex composers send
-only after Enter; receive view selection does not change keyboard transmission.
+In typing mode, use **Fn+F/X/Z/C** for Up/Down/Left/Right,
+**Fn+K/N** for Home/End, **Fn+L/M** for Page Up/Down, **Fn+B** for Insert,
+and **Fn+Backspace** for Delete. Use **Fn+1–0**, **Fn+O** and **Fn+P** for
+F1–F12, and **Sym** for the printed punctuation. Ctrl and Alt combinations
+go to the target while typing. Tap **Esc** first to use the app shortcuts.
+Text and hex composers send after Enter. Text, Hex and LOG views all support
+typing. LOG suppresses automatic ANSI replies to incoming binary data.
 
 ## Files and terminal limits
 

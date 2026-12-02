@@ -55,9 +55,12 @@ int event_filter(void*,SDL_Event* event) {
             case SDLK_LEFT: e.key=uart::Left; break; case SDLK_RIGHT: e.key=uart::Right; break;
             case SDLK_HOME: e.key=uart::Home; break; case SDLK_END: e.key=uart::End; break;
             case SDLK_PAGEUP: e.key=uart::PageUp; break; case SDLK_PAGEDOWN: e.key=uart::PageDown; break;
-            case SDLK_DELETE: e.key=uart::Delete; break;
-            case SDLK_F1: e.key=uart::Help; break;
-            default: if ((e.ctrl||e.alt) && k.keysym.sym>=32 && k.keysym.sym<=126) e.key=k.keysym.sym; break;
+            case SDLK_INSERT: e.key=uart::Insert; break; case SDLK_DELETE: e.key=uart::Delete; break;
+            case SDLK_HELP: e.key=uart::Help; break;
+            default:
+                if (k.keysym.sym>=SDLK_F1 && k.keysym.sym<=SDLK_F12) e.key=uart::Function1+k.keysym.sym-SDLK_F1;
+                else if ((e.ctrl||e.alt) && k.keysym.sym>=32 && k.keysym.sym<=126) e.key=k.keysym.sym;
+                break;
         }
         if (e.key) events.push_back(e);
     }

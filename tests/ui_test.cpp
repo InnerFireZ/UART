@@ -134,7 +134,7 @@ int main() {
         app.tick(now+=50);
         char bytes[32]; auto n=read(master,bytes,sizeof(bytes));
         assert(n==8 && std::string(bytes,8)=="fzxcFZXC");
-        press(app,'x',true); // Ctrl+X must still open the text editor.
+        esc(app); press(app,'x',true); // Controls mode owns the text editor shortcut.
         for (char c:std::string("fzxcFZXC")) press(app,c);
         press(app,Enter); app.tick(now+=50); n=read(master,bytes,sizeof(bytes));
         assert(n==9 && std::string(bytes,9)=="fzxcFZXC\r");
@@ -351,11 +351,24 @@ int main() {
             assert(previous.hex==(view==1) && previous.log_view==(view==2));
             press(app,Escape); app.tick(now+=700); assert(app.quit());
         }
-        rx.hex=false; rx.log_view=true; rx.rx_only=false; rx.save(config_path());
-        {
+        rx.rx_only=false;
+        for (int view=0; view<3; ++view) {
+            rx.hex=view==1; rx.log_view=view==2; rx.save(config_path());
             App app(false,rails); app.tick(now+=1000); press(app,'4');
-            assert(write(master,"\x1b[5n",4)==4); app.tick(now+=50);
-            char tx[32]; assert(read(master,tx,sizeof(tx))<0); // Binary LOG cannot trigger background ANSI replies.
+            press(app,Enter);
+            if (rx.log_view) {
+                assert(write(master,"\x1b[5n",4)==4); app.tick(now+=50);
+                char reply[16]; assert(read(master,reply,sizeof(reply))<0);
+            }
+            for (char c:std::string("fxzcV45678")) press(app,c);
+            for (char c:std::string("ophglxy]")) press(app,c,true);
+            press(app,Left); press(app,Right); press(app,Up,false,true);
+            press(app,PageUp); press(app,Insert); press(app,Function1); press(app,Function12);
+            press(app,Enter); app.tick(now+=50);
+            const std::string expected="fxzcV45678\x0f\x10\x08\x07\x0c\x18\x19\x1d"
+                "\x1b[D\x1b[C\x1b[1;3A\x1b[5~\x1b[2~\x1bOP\x1b[24~\r";
+            char tx[128]; auto n=read(master,tx,sizeof(tx));
+            assert(n==static_cast<ssize_t>(expected.size()) && std::string(tx,n)==expected);
         }
         saved.save(config_path());
     }

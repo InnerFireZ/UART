@@ -50,7 +50,7 @@ VTermModifier modifier(const KeyEvent& e) {
 }
 App::App(bool demo,std::filesystem::path power_root)
     : power_(std::move(power_root)),
-      terminal_(8,51,[this](std::string_view b) { if (!settings_.rx_only && !settings_.log_view && serial_.connected()) transmit(b); }),
+      terminal_(8,51,[this](std::string_view b) { if (!settings_.rx_only && serial_.connected()) transmit(b); }),
       hex_terminal_(8,51,{}), log_terminal_(8,51,{}) {
     try {
         if (!demo) {
@@ -157,9 +157,9 @@ void App::render_pins() {
 void App::render_help() {
     lv_obj_clean(body_);
     const char* lines[]={"4 Link / Unlink  5 Baud  6 Power", "7 Tools  8 Menu  / keys below the LCD",
-        "F/X: scroll   Hold: top / bottom", "Tap Esc: controls   Hold Esc: quit",
-        "Ctrl+[: send target ESC  /  Tab: completion", "Ctrl+C/D/Z: target  Alt+Up/Down: history",
-        "V: text / hex / LOG   F/X/Z/C: navigate"};
+        "Controls: F/X scroll   Hold: top / bottom", "Tap Esc: controls   Hold Esc: quit",
+        "Typing: Fn+F/X/Z/C sends arrow keys", "Ctrl+[: send ESC   Tab/Ctrl keys: target",
+        "Controls: V cycles text / hex / LOG"};
     for (int i=0;i<7;++i) label(body_,1,i*14,lines[i],i==5?red:white);
 }
 void App::render_actions() {
@@ -171,7 +171,7 @@ void App::render_actions() {
     }
     if (overlay_) lv_label_set_text(mode_,confirm_power_>=0?"CONFIRM POWER":"NOTICE");
     if (page_==0 && typing_ && !overlay_) {
-        label(footer_,2,4,"Esc Controls    Ctrl+[ Send ESC",red); return;
+        label(footer_,2,4,"Esc Controls   Fn+F/X/Z/C Arrows",red); return;
     }
     std::array<const char*,5> actions={"","","","",""};
     if (confirm_power_>=0) actions={"Cancel","","Enable","","Cancel"};
@@ -226,7 +226,8 @@ void App::render() {
     const char* state=serial_.connected()||live_ ? (settings_.rx_only?"RX ONLY":"ONLINE") : "OFFLINE";
     lv_label_set_text(state_,state);
     lv_obj_set_style_text_color(state_,lv_color_hex(serial_.connected()||live_?red:muted),0);
-    lv_label_set_text(mode_,page_!=0?"F/X/Z/C + ENTER":typing_?"TYPING / ESC CONTROLS":settings_.log_view?"LOG MONITOR":settings_.rx_only?"MONITOR":"ENTER TO TYPE");
+    lv_label_set_text(mode_,page_!=0?"F/X/Z/C + ENTER":typing_?"TYPING / ESC CONTROLS":settings_.rx_only?
+        (settings_.log_view?"LOG MONITOR":"MONITOR"):(settings_.log_view?"LOG / ENTER TO TYPE":"ENTER TO TYPE"));
     if (page_==0 && !typing_ && receive_terminal().scroll)
         lv_label_set_text(mode_,settings_.log_view?"LOG / HISTORY":settings_.hex?"HEX / HISTORY":"TEXT / HISTORY");
     lv_obj_set_style_text_color(mode_,lv_color_hex(typing_?red:muted),0);
@@ -367,7 +368,7 @@ void App::commit_editor() {
 void App::transmit(std::string_view bytes) {
     if (settings_.rx_only) throw std::runtime_error("Receive only is on; TX is blocked");
     serial_.send(bytes);
-    if (settings_.echo) terminal_.feed(bytes);
+    if (settings_.echo) terminal_.feed(bytes,false);
 }
 void App::flush_hex() {
     if (hex_pending_.empty()) return;
@@ -376,7 +377,7 @@ void App::flush_hex() {
 void App::on_receive(std::string_view bytes) {
     try { capture_.append(bytes); }
     catch (const std::exception& e) { message(e.what()); }
-    terminal_.feed(bytes);
+    terminal_.feed(bytes,!settings_.log_view);
     log_terminal_.feed(log_decoder_.feed(bytes));
     hex_pending_.append(bytes); hex_updated_=now_;
     while (hex_pending_.size()>=8) {
@@ -575,7 +576,7 @@ void App::handle(const KeyEvent& event) {
             editor_=lv_textarea_get_text(overlay_text_);
             lv_label_set_text(editor_error_,""); return;
         }
-        if (e.ctrl && !e.alt) {
+        if (!typing_ && e.ctrl && !e.alt) {
             uint32_t k=e.key;
             if (k>='A' && k<='Z') k+=32;
             if (e.repeat && std::string("]ophglxy").find(static_cast<char>(k))!=std::string::npos) return;
@@ -591,7 +592,7 @@ void App::handle(const KeyEvent& event) {
                 default: break;
             }
         }
-        if (e.key==Help) { set_page(page_==3?0:3); return; }
+        if (e.key==Help || (!typing_ && e.key==Function1)) { set_page(page_==3?0:3); return; }
         if (page_==1) {
             if (e.key==Up) { selection_=(selection_+setting_count-1)%setting_count; menu_dirty_=true; }
             if (e.key==Down) { selection_=(selection_+1)%setting_count; menu_dirty_=true; }
@@ -615,11 +616,11 @@ void App::handle(const KeyEvent& event) {
             return;
         }
         auto& term=receive_terminal();
-        if (e.alt && (e.key==Up||e.key==PageUp||e.key==Down||e.key==PageDown)) {
-            term.page((e.key==Up||e.key==PageUp)?term.rows:-term.rows); return;
-        }
-        if (e.alt && e.key==End) { term.page(-10000); return; }
         if (!typing_) {
+            if (e.key==PageUp || e.key==PageDown || (e.alt && (e.key==Up || e.key==Down))) {
+                term.page((e.key==Up || e.key==PageUp)?term.rows:-term.rows); return;
+            }
+            if (e.key==Home || e.key==End) { term.page(e.key==Home?10000:-10000); return; }
             if (!e.ctrl && !e.alt && (e.key=='v' || e.key=='V')) { selection_=14; modify_setting(1); return; }
             if (!e.ctrl && !e.alt && (e.key==Up || e.key==Down)) {
                 if (e.repeat) return;
@@ -646,8 +647,13 @@ void App::handle(const KeyEvent& event) {
             case End: terminal_.key(VTERM_KEY_END,modifier(e)); break;
             case PageUp: terminal_.key(VTERM_KEY_PAGEUP,modifier(e)); break;
             case PageDown: terminal_.key(VTERM_KEY_PAGEDOWN,modifier(e)); break;
+            case Insert: terminal_.key(VTERM_KEY_INS,modifier(e)); break;
             case Delete: terminal_.key(VTERM_KEY_DEL,modifier(e)); break;
-            default: if (e.key<=0x10ffff) terminal_.character(e.key,modifier(e)); break;
+            default:
+                if (e.key>=Function1 && e.key<=Function12)
+                    terminal_.key(static_cast<VTermKey>(VTERM_KEY_FUNCTION(e.key-Function1+1)),modifier(e));
+                else if (e.key<=0x10ffff) terminal_.character(e.key,modifier(e));
+                break;
         }
     } catch (const std::exception& error) { message(error.what()); }
 }

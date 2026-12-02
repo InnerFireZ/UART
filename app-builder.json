@@ -1,6 +1,6 @@
 {
   "package_name": "cardputer-uart",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "app_name": "UART",
   "bin_name": "cardputer-uart",
   "description": "UART serial console for Cardputer Zero",
